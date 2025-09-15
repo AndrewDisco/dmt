@@ -1,0 +1,42 @@
+{
+  "name": "dmt",
+  "version": "1.0.0",
+  "description": "Data Management Tool - Process local files using local LLMs and VLMs",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "NODE_ENV=development electron .",
+    "build": "electron-builder",
+    "build:css": "npx tailwindcss -i ./src/renderer/styles.css -o ./src/renderer/dist/dist.css",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [
+    "electron",
+    "vue",
+    "llm",
+    "vlm",
+    "file-processing"
+  ],
+  "author": "DMT Team",
+  "license": "MIT",
+  "build": {
+    "extends": "./electron-builder.json"
+  },
+  "devDependencies": {
+    "autoprefixer": "^10.4.21",
+    "electron": "^31.0.0",
+    "electron-builder": "^24.0.0",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^4.1.13"
+  },
+  "dependencies": {
+    "chokidar": "^4.0.3",
+    "electron-squirrel-startup": "^1.0.1",
+    "mammoth": "^1.10.0",
+    "node-llama-cpp": "^3.0.0",
+    "pdf-parse": "^1.1.1",
+    "sqlite3": "^5.0.0",
+    "vue": "^3.0.0",
+    "vue-router": "^4.0.0"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "appId": "com.example.dmt",
+  "productName": "Data Management Tool",
+  "directories": {
+    "output": "dist"
+  },
+  "files": [
+    "src/**/*",
+    "models/**/*",
+    "!node_modules/node-llama-cpp/bin/**/*",
+    "!node_modules/node-llama-cpp/dist/bin/**/*"
+  ],
+  "asar": true,
+  "asarUnpack": [
+    "node_modules/node-llama-cpp/bin/**/*",
+    "node_modules/node-llama-cpp/dist/bin/**/*",
+    "models/**/*"
+  ],
+  "extraResources": [
+    {
+      "from": "models/",
+      "to": "models/",
+      "filter": ["**/*"]
+    }
+  ],
+  "win": {
+    "target": "nsis"
+  },
+  "mac": {
+    "category": "public.app-category.utilities",
+    "target": "dmg"
+  },
+  "linux": {
+    "target": "AppImage",
+    "category": "Utility"
+  }
+}
