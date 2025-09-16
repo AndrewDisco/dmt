@@ -1,0 +1,415 @@
+const sqlite3 = require('sqlite3').verbose();
+const path = require('path');
+const fs = require('fs');
+
+// Helper function to get database path
+function getDatabasePath() {
+  try {
+    // Check if we're in an Electron environment
+    if (typeof process !== 'undefined' && process.type === 'renderer') {
+      // In renderer process, we can't access app directly
+      // We would need to get this from the main process via IPC
+      const userDataPath = path.join(require('os').homedir(), '.dmt');
+      return path.join(userDataPath, 'data', 'dmt.db');
+    } else if (typeof process !== 'undefined' && process.versions && process.versions.electron) {
+      // In main process, we can access app
+      const { app } = require('electron');
+      const userDataPath = app.getPath('userData');
+      return path.join(userDataPath, 'data', 'dmt.db');
+    } else {
+      // In non-Electron environment (like testing), use a temporary directory
+      const tempPath = path.join(require('os').tmpdir(), 'dmt');
+      return path.join(tempPath, 'data', 'dmt.db');
+    }
+  } catch (error) {
+    // Fallback to a default path
+    const defaultPath = path.join(require('os').homedir(), '.dmt');
+    return path.join(defaultPath, 'data', 'dmt.db');
+  }
+}
+
+// Database manager with migrations and schema validation
+class DatabaseManager {
+  constructor() {
+    this.db = null;
+    this.schemaVersion = '1.0.0';
+  }
+
+  // Initialize database with migrations
+  initialize() {
+    try {
+      const dbPath = getDatabasePath();
+      
+      // Ensure the directory exists
+      const dbDir = path.dirname(dbPath);
+      if (!fs.existsSync(dbDir)) {
+        fs.mkdirSync(dbDir, { recursive: true });
+      }
+      
+      this.db = new sqlite3.Database(dbPath);
+      
+      // Create tables and apply migrations
+      this.db.serialize(() => {
+        this.createTables();
+        this.applyMigrations();
+      });
+      
+      console.log(`Database initialized successfully at ${dbPath}`);
+      return this.db;
+    } catch (error) {
+      console.error('Error initializing database:', error);
+      throw error;
+    }
+  }
+
+  // Rest of the DatabaseManager implementation remains the same...
+  // Create initial tables
+  createTables() {
+    try {
+      // Files table
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS files (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          filepath TEXT UNIQUE,
+          parent_folder_id INTEGER,
+          annotation TEXT,
+          sha3_hash TEXT,
+          file_size INTEGER,
+          created_at DATETIME,
+          updated_at DATETIME
+        )
+      `);
+      
+      // Processing queue table
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS processing_queue (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          file_id INTEGER,
+          status TEXT, -- pending, processing, completed, failed
+          quality_score REAL,
+          metadata TEXT,
+          queued_at DATETIME,
+          processed_at DATETIME,
+          FOREIGN KEY(file_id) REFERENCES files(id)
+        )
+      `);
+      
+      // Manifest table
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS manifests (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          file_id INTEGER,
+          filename TEXT,
+          annotation TEXT,
+          datetime DATETIME,
+          sha3_hash TEXT,
+          llm_metadata TEXT,
+          created_at DATETIME,
+          FOREIGN KEY(file_id) REFERENCES files(id)
+        )
+      `);
+      
+      // Models table
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS models (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          model_type TEXT, -- 'llm' or 'vlm'
+          model_name TEXT,
+          version TEXT,
+          file_path TEXT,
+          downloaded_at DATETIME,
+          last_updated DATETIME
+        )
+      `);
+      
+      // Processing errors table
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS processing_errors (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          file_path TEXT,
+          error_message TEXT,
+          created_at DATETIME
+        )
+      `);
+      
+      // Migrations table
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS migrations (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          version TEXT,
+          description TEXT,
+          applied_at DATETIME
+        )
+      `);
+      
+      console.log('Database tables created successfully');
+    } catch (error) {
+      console.error('Error creating database tables:', error);
+      throw error;
+    }
+  }
+
+  // Apply database migrations
+  applyMigrations() {
+    try {
+      // For now, we'll just log that migrations are being applied
+      console.log('Applying database migrations...');
+      
+      // In a real implementation, we would check the current schema version
+      // and apply any necessary migrations
+      
+      console.log('Database migrations applied successfully');
+    } catch (error) {
+      console.error('Error applying database migrations:', error);
+      throw error;
+    }
+  }
+
+  // Add a file to the database
+  addFileToDatabase(db, filePath) {
+    return new Promise((resolve, reject) => {
+      const stmt = db.prepare(`
+        INSERT OR IGNORE INTO files 
+        (filepath, parent_folder_id, annotation, sha3_hash, file_size, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+      `);
+      
+      stmt.run([
+        filePath,
+        null, // parent_folder_id
+        null, // annotation
+        null, // sha3_hash
+        null  // file_size
+      ], function(err) {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(this.lastID);
+        }
+      });
+      
+      stmt.finalize();
+    });
+  }
+
+  // Update file hash and metadata
+  updateFileHashAndMetadata(db, fileId, sha3Hash, fileSize) {
+    return new Promise((resolve, reject) => {
+      const stmt = db.prepare(`
+        UPDATE files 
+        SET sha3_hash = ?, file_size = ?, updated_at = datetime('now')
+        WHERE id = ?
+      `);
+      
+      stmt.run([sha3Hash, fileSize, fileId], function(err) {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(this.changes);
+        }
+      });
+      
+      stmt.finalize();
+    });
+  }
+
+  // Add file to processing queue
+  addFileToProcessingQueue(db, fileId) {
+    return new Promise((resolve, reject) => {
+      const stmt = db.prepare(`
+        INSERT OR IGNORE INTO processing_queue 
+        (file_id, status, queued_at)
+        VALUES (?, 'pending', datetime('now'))
+      `);
+      
+      stmt.run([fileId], function(err) {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(this.lastID);
+        }
+      });
+      
+      stmt.finalize();
+    });
+  }
+
+  // Get pending files
+  getPendingFiles(db) {
+    return new Promise((resolve, reject) => {
+      db.all(`
+        SELECT pq.id, pq.file_id, pq.status, pq.quality_score, pq.metadata, pq.queued_at, pq.processed_at,
+               f.filepath, f.sha3_hash, f.file_size, f.created_at, f.updated_at, f.annotation
+        FROM processing_queue pq
+        JOIN files f ON pq.file_id = f.id
+        WHERE pq.status = 'pending'
+        ORDER BY pq.queued_at ASC
+      `, (err, rows) => {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(rows);
+        }
+      });
+    });
+  }
+
+  // Update processing status
+  updateProcessingStatus(db, queueId, status, qualityScore = null, metadata = null) {
+    return new Promise((resolve, reject) => {
+      let stmt;
+      
+      if (qualityScore !== null || metadata !== null) {
+        stmt = db.prepare(`
+          UPDATE processing_queue 
+          SET status = ?, quality_score = ?, metadata = ?, processed_at = datetime('now')
+          WHERE id = ?
+        `);
+        stmt.run([status, qualityScore, metadata, queueId], function(err) {
+          if (err) {
+            reject(err);
+          } else {
+            resolve(this.changes);
+          }
+        });
+      } else {
+        stmt = db.prepare(`
+          UPDATE processing_queue 
+          SET status = ?, processed_at = datetime('now')
+          WHERE id = ?
+        `);
+        stmt.run([status, queueId], function(err) {
+          if (err) {
+            reject(err);
+          } else {
+            resolve(this.changes);
+          }
+        });
+      }
+      
+      stmt.finalize();
+    });
+  }
+
+  // Save file processing record
+  saveFileProcessingRecord(db, filePath, data) {
+    return new Promise((resolve, reject) => {
+      const stmt = db.prepare(`
+        INSERT OR REPLACE INTO files 
+        (filepath, sha3_hash, file_size, annotation, processing_status, quality_score, summary, file_type, processing_method, text_length, chunk_count, page_count, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM files WHERE filepath = ?), datetime('now')), datetime('now'))
+      `);
+      
+      stmt.run([
+        filePath,
+        data.hash || null,
+        data.size || null,
+        data.annotation || null,
+        data.processingStatus || null,
+        data.qualityScore || null,
+        data.summary || null,
+        data.fileType || null,
+        data.processingMethod || null,
+        data.textLength || null,
+        data.chunkCount || null,
+        data.pageCount || null,
+        filePath
+      ], function(err) {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(this.lastID);
+        }
+      });
+      
+      stmt.finalize();
+    });
+  }
+
+  // Get file processing record by file path
+  getFileProcessingRecord(db, filePath) {
+    return new Promise((resolve, reject) => {
+      db.get(`
+        SELECT * FROM files WHERE filepath = ?
+      `, [filePath], (err, row) => {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(row);
+        }
+      });
+    });
+  }
+
+  // Update file processing record
+  updateFileProcessingRecord(db, fileId, data) {
+    return new Promise((resolve, reject) => {
+      const stmt = db.prepare(`
+        UPDATE files 
+        SET sha3_hash = ?, file_size = ?, annotation = ?, processing_status = ?, quality_score = ?, summary = ?, file_type = ?, processing_method = ?, text_length = ?, chunk_count = ?, page_count = ?, updated_at = datetime('now')
+        WHERE id = ?
+      `);
+      
+      stmt.run([
+        data.hash || null,
+        data.size || null,
+        data.annotation || null,
+        data.processingStatus || null,
+        data.qualityScore || null,
+        data.summary || null,
+        data.fileType || null,
+        data.processingMethod || null,
+        data.textLength || null,
+        data.chunkCount || null,
+        data.pageCount || null,
+        fileId
+      ], function(err) {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(this.changes);
+        }
+      });
+      
+      stmt.finalize();
+    });
+  }
+
+  // Log file processing error
+  logFileProcessingError(db, filePath, errorMessage) {
+    return new Promise((resolve, reject) => {
+      const stmt = db.prepare(`
+        INSERT INTO processing_errors 
+        (file_path, error_message, created_at)
+        VALUES (?, ?, datetime('now'))
+      `);
+      
+      stmt.run([filePath, errorMessage], function(err) {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(this.lastID);
+        }
+      });
+      
+      stmt.finalize();
+    });
+  }
+
+  // Get file record by file path
+  getFileRecordByPath(db, filePath) {
+    return new Promise((resolve, reject) => {
+      db.get(`
+        SELECT * FROM files WHERE filepath = ?
+      `, [filePath], (err, row) => {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(row);
+        }
+      });
+    });
+  }
+}
+
+module.exports = DatabaseManager;

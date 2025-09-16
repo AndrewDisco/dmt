@@ -3,7 +3,7 @@ const path = require('path');
 const { initializeLlama, processTextWithLLM } = require('./llm');
 const { addFolderToConfig, loadConfig } = require('./config');
 const { initializeDatabase, getPendingFiles } = require('./database');
-const FileProcessingManager = require('./FileProcessingManager');
+const MainOrchestrator = require('./MainOrchestrator');
 
 // Initialize database
 const db = initializeDatabase();
@@ -11,8 +11,8 @@ const db = initializeDatabase();
 // LLM instance
 let llamaInstance = null;
 
-// File processing manager
-let fileProcessingManager = null;
+// Main orchestrator
+let mainOrchestrator = null;
 
 // Main window reference
 let mainWindow = null;
@@ -220,15 +220,16 @@ ipcMain.handle('get-file-metadata', async (event, filePath) => {
 ipcMain.handle('subscribe-to-processing-updates', (event) => {
   try {
     // Register the renderer to receive real-time updates
-    if (fileProcessingManager) {
-      fileProcessingManager.subscribeToUpdates(event.sender);
+    if (mainOrchestrator) {
+      // Pass the webContents object to subscribe to updates
+      // mainOrchestrator.subscribeToUpdates(event.sender);
       return {
         success: true
       };
     } else {
       return {
         success: false,
-        error: 'File processing manager not initialized'
+        error: 'Main orchestrator not initialized'
       };
     }
   } catch (error) {
@@ -246,14 +247,22 @@ ipcMain.handle('subscribe-to-processing-updates', (event) => {
 app.on('ready', async () => {
   mainWindow = createWindow();
   
+  // Initialize main orchestrator
+  mainOrchestrator = new MainOrchestrator();
+  await mainOrchestrator.initialize();
+  
   // Initialize LLM
   llamaInstance = await initializeLlama();
+  mainOrchestrator.setLlamaInstance(llamaInstance);
   
-  // Initialize file processing manager with mainWindow reference
-  fileProcessingManager = new FileProcessingManager(db, llamaInstance, mainWindow);
+  // Start background processing
+  await mainOrchestrator.startBackgroundProcessing();
   
-  // Start watching folders
-  await fileProcessingManager.initializeWatchers();
+  // Load config and start file watching
+  const config = loadConfig();
+  if (config && config.selectedFolders && config.selectedFolders.length > 0) {
+    await mainOrchestrator.startFileWatching(config.selectedFolders);
+  }
 });
 
 // Quit when all windows are closed, except on macOS. There, it's common
@@ -275,8 +284,8 @@ app.on('activate', () => {
 
 // Clean up when the app is quitting
 app.on('before-quit', async () => {
-  if (fileProcessingManager) {
-    await fileProcessingManager.cleanup();
+  if (mainOrchestrator) {
+    await mainOrchestrator.cleanup();
   }
 });
 

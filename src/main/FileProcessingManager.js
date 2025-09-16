@@ -10,10 +10,9 @@ const stat = promisify(fs.stat);
 
 // File processing manager
 class FileProcessingManager {
-  constructor(database, llamaInstance, mainWindow) {
+  constructor(database, llamaInstance) {
     this.db = database;
     this.llamaInstance = llamaInstance;
-    this.mainWindow = mainWindow; // Add mainWindow reference
     this.watchers = new Map();
     this.processingQueue = [];
     this.isProcessing = false;
