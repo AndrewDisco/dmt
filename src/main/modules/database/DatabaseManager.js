@@ -62,11 +62,10 @@ class DatabaseManager {
     }
   }
 
-  // Rest of the DatabaseManager implementation remains the same...
   // Create initial tables
   createTables() {
     try {
-      // Files table
+      // Files table with all required columns
       this.db.run(`
         CREATE TABLE IF NOT EXISTS files (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -75,6 +74,14 @@ class DatabaseManager {
           annotation TEXT,
           sha3_hash TEXT,
           file_size INTEGER,
+          processing_status TEXT,
+          quality_score REAL,
+          summary TEXT,
+          file_type TEXT,
+          processing_method TEXT,
+          text_length INTEGER,
+          chunk_count INTEGER,
+          page_count INTEGER,
           created_at DATETIME,
           updated_at DATETIME
         )
@@ -165,13 +172,13 @@ class DatabaseManager {
     }
   }
 
-  // Add a file to the database
+  // Add file to database
   addFileToDatabase(db, filePath) {
     return new Promise((resolve, reject) => {
       const stmt = db.prepare(`
         INSERT OR IGNORE INTO files 
-        (filepath, parent_folder_id, annotation, sha3_hash, file_size, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+        (filepath, parent_folder_id, annotation, sha3_hash, file_size, processing_status, quality_score, summary, file_type, processing_method, text_length, chunk_count, page_count, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
       `);
       
       stmt.run([
@@ -179,7 +186,15 @@ class DatabaseManager {
         null, // parent_folder_id
         null, // annotation
         null, // sha3_hash
-        null  // file_size
+        null, // file_size
+        null, // processing_status
+        null, // quality_score
+        null, // summary
+        null, // file_type
+        null, // processing_method
+        null, // text_length
+        null, // chunk_count
+        null  // page_count
       ], function(err) {
         if (err) {
           reject(err);
@@ -234,12 +249,14 @@ class DatabaseManager {
     });
   }
 
-  // Get pending files
+  // Get pending files from processing queue
   getPendingFiles(db) {
     return new Promise((resolve, reject) => {
       db.all(`
         SELECT pq.id, pq.file_id, pq.status, pq.quality_score, pq.metadata, pq.queued_at, pq.processed_at,
-               f.filepath, f.sha3_hash, f.file_size, f.created_at, f.updated_at, f.annotation
+               f.filepath, f.annotation, f.sha3_hash, f.file_size, f.created_at, f.updated_at,
+               f.processing_status, f.quality_score as file_quality_score, f.summary, f.file_type,
+               f.processing_method, f.text_length, f.chunk_count, f.page_count
         FROM processing_queue pq
         JOIN files f ON pq.file_id = f.id
         WHERE pq.status = 'pending'
@@ -296,15 +313,16 @@ class DatabaseManager {
     return new Promise((resolve, reject) => {
       const stmt = db.prepare(`
         INSERT OR REPLACE INTO files 
-        (filepath, sha3_hash, file_size, annotation, processing_status, quality_score, summary, file_type, processing_method, text_length, chunk_count, page_count, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM files WHERE filepath = ?), datetime('now')), datetime('now'))
+        (filepath, parent_folder_id, annotation, sha3_hash, file_size, processing_status, quality_score, summary, file_type, processing_method, text_length, chunk_count, page_count, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM files WHERE filepath = ?), datetime('now')), datetime('now'))
       `);
       
       stmt.run([
         filePath,
+        null, // parent_folder_id
+        data.annotation || null,
         data.hash || null,
         data.size || null,
-        data.annotation || null,
         data.processingStatus || null,
         data.qualityScore || null,
         data.summary || null,
@@ -346,14 +364,14 @@ class DatabaseManager {
     return new Promise((resolve, reject) => {
       const stmt = db.prepare(`
         UPDATE files 
-        SET sha3_hash = ?, file_size = ?, annotation = ?, processing_status = ?, quality_score = ?, summary = ?, file_type = ?, processing_method = ?, text_length = ?, chunk_count = ?, page_count = ?, updated_at = datetime('now')
+        SET annotation = ?, sha3_hash = ?, file_size = ?, processing_status = ?, quality_score = ?, summary = ?, file_type = ?, processing_method = ?, text_length = ?, chunk_count = ?, page_count = ?, updated_at = datetime('now')
         WHERE id = ?
       `);
       
       stmt.run([
+        data.annotation || null,
         data.hash || null,
         data.size || null,
-        data.annotation || null,
         data.processingStatus || null,
         data.qualityScore || null,
         data.summary || null,
@@ -409,6 +427,18 @@ class DatabaseManager {
         }
       });
     });
+  }
+
+  // Close database connection
+  close() {
+    try {
+      if (this.db) {
+        this.db.close();
+        console.log('Database connection closed');
+      }
+    } catch (error) {
+      console.error('Error closing database connection:', error);
+    }
   }
 }
 
