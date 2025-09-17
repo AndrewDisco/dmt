@@ -1,5 +1,6 @@
 const { app, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
+const os = require('os');
 
 // System tray manager
 class SystemTrayManager {
@@ -11,6 +12,15 @@ class SystemTrayManager {
   // Create system tray
   createTray() {
     try {
+      // On some Linux systems, system tray might not be supported
+      // Check if we're on Linux and if system tray is likely to work
+      const platform = os.platform();
+      if (platform === 'linux') {
+        console.log('Running on Linux - system tray support may be limited on some desktop environments');
+        // Some Linux desktop environments (like GNOME) have limited or no system tray support
+        // We'll still try to create it but with better error handling
+      }
+      
       // Create tray icon
       const iconPath = path.join(__dirname, '../../assets/icon.png');
       let icon = null;
@@ -18,8 +28,12 @@ class SystemTrayManager {
       // Check if icon file exists
       if (require('fs').existsSync(iconPath)) {
         icon = nativeImage.createFromPath(iconPath);
+        // Resize for better visibility
+        icon = icon.resize({ width: 16, height: 16 });
       } else {
-        // Use a simple icon as fallback
+        console.log('Icon file not found, using default Electron icon');
+        // Use a simple built-in icon as fallback
+        // Create an empty icon - Electron will use a default
         icon = nativeImage.createEmpty();
       }
       
@@ -67,8 +81,14 @@ class SystemTrayManager {
       });
       
       console.log('System tray created successfully');
+      return true;
     } catch (error) {
       console.error('Error creating system tray:', error);
+      console.log('System tray not available - this is common on some Linux desktop environments like GNOME');
+      // On Linux, many desktop environments have removed support for system trays
+      // This is especially true for GNOME 3.26+ and similar environments
+      this.tray = null;
+      return false;
     }
   }
 

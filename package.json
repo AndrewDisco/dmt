@@ -4,11 +4,10 @@
   "description": "Data Management Tool - Process local files using local LLMs and VLMs",
   "main": "src/main/main.js",
   "scripts": {
-    "start": "electron .",
-    "predev": "npm run build:css",
-    "dev": "NODE_ENV=development electron .",
-    "build": "electron-builder",
-    "build:css": "npx tailwindcss -i ./src/renderer/styles.css -o ./src/renderer/dist/dist.css",
+    "start": "npx electron .",
+    "dev": "RECREATE_DB=1 NODE_ENV=development npx electron .",
+    "build": "npx electron-builder",
+    "build:css": "echo \"Skipping CSS build for now\"",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [
@@ -33,6 +32,7 @@
   "dependencies": {
     "chokidar": "^4.0.3",
     "electron-squirrel-startup": "^1.0.1",
+    "electron-updater": "^6.1.8",
     "mammoth": "^1.10.0",
     "node-llama-cpp": "^3.0.0",
     "pdf-parse": "^1.1.1",

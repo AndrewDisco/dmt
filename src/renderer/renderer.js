@@ -64,6 +64,10 @@ document.addEventListener('DOMContentLoaded', () => {
             <!-- File list -->
             <div class="flex-1 overflow-y-auto">
               <div class="grid grid-cols-1">
+                <!-- Loading skeletons -->
+                <div v-if="isLoadingFolder" class="p-2 space-y-2">
+                  <div v-for="n in 5" :key="n" class="h-6 bg-gray-200 rounded animate-pulse"></div>
+                </div>
                 <!-- Parent directory link -->
                 <div 
                   v-if="!isAtRoot" 
@@ -213,7 +217,8 @@ document.addEventListener('DOMContentLoaded', () => {
         currentPath: '',
         currentItems: [],
         showFileMetadataModal: false,
-        currentFileMetadata: null
+        currentFileMetadata: null,
+        isLoadingFolder: false
       }
     },
     async mounted() {
@@ -267,6 +272,7 @@ document.addEventListener('DOMContentLoaded', () => {
       },
       async loadFolderContents(folderPath) {
         try {
+          this.isLoadingFolder = true;
           const result = await window.electronAPI.getFolderContents(folderPath);
           if (result.success) {
             this.currentItems = result.contents;
@@ -279,6 +285,8 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (error) {
           console.error('Error loading folder contents:', error);
           this.currentItems = [];
+        } finally {
+          this.isLoadingFolder = false;
         }
       },
       getSubfolders(folderPath) {
@@ -379,6 +387,18 @@ document.addEventListener('DOMContentLoaded', () => {
           {{ toastMessage }}
         </div>
         <div class="container mx-auto px-4 py-6">
+          <!-- Update Banner -->
+          <div v-if="updateInfo || updateReady" class="mb-4 p-4 rounded border border-yellow-300 bg-yellow-50 flex items-center justify-between">
+            <div>
+              <div class="font-semibold text-yellow-800">Update available</div>
+              <div class="text-sm text-yellow-700" v-if="updateInfo">Latest: {{ updateInfo.latestVersion }}</div>
+              <div class="text-sm text-yellow-700" v-if="updateReady">Update downloaded and ready to install.</div>
+            </div>
+            <div>
+              <button v-if="!updateReady" @click="checkForUpdates" class="text-sm bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1 rounded">Download</button>
+              <button v-else @click="installUpdate" class="text-sm bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded">Install Update</button>
+            </div>
+          </div>
           <!-- Data Boxes -->
           <div class="grid grid-cols-1 md:grid-cols-5 gap-6 mb-6">
             <div class="bg-white rounded-lg shadow-md p-6">
@@ -395,11 +415,13 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
             <div class="bg-white rounded-lg shadow-md p-6">
               <div class="text-sm text-gray-600 mb-1">CPU Usage</div>
-              <div class="text-3xl font-bold text-purple-600">{{ cpuUsage }}%</div>
+              <div v-if="gotMetrics" class="text-3xl font-bold text-purple-600">{{ cpuUsage }}%</div>
+              <div v-else class="h-8 bg-gray-200 rounded animate-pulse"></div>
             </div>
             <div class="bg-white rounded-lg shadow-md p-6">
               <div class="text-sm text-gray-600 mb-1">Memory</div>
-              <div class="text-3xl font-bold text-indigo-600">{{ memoryUsage }}GB</div>
+              <div v-if="gotMetrics" class="text-3xl font-bold text-indigo-600">{{ memoryUsage }}GB</div>
+              <div v-else class="h-8 bg-gray-200 rounded animate-pulse"></div>
             </div>
           </div>
           
@@ -423,7 +445,7 @@ document.addEventListener('DOMContentLoaded', () => {
             </span>
           </div>
           
-          <!-- Advanced Section (Processing Logs) -->
+          <!-- Advanced Section (Processing Logs + Settings) -->
           <div v-if="showAdvanced" class="bg-white rounded-lg shadow-md p-6 mb-6">
             <h2 class="text-xl font-semibold mb-4">Processing Logs</h2>
             <div class="border border-gray-300 rounded-lg p-4 h-64 overflow-y-auto font-mono text-sm">
@@ -435,6 +457,37 @@ document.addEventListener('DOMContentLoaded', () => {
                   'text-red-600': log.type === 'error',
                   'text-blue-600': log.type === 'info'
                 }"> {{ log.message }}</span>
+              </div>
+            </div>
+            <div class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="p-4 border rounded">
+                <div class="font-medium mb-2">Processing Settings</div>
+                <label class="flex items-center space-x-2 mb-2">
+                  <input type="checkbox" v-model="respectIdle" @change="applySettings" />
+                  <span>Run only when idle</span>
+                </label>
+                <label class="block text-sm text-gray-600">Concurrency: {{ maxConcurrent }}</label>
+                <input type="range" min="1" max="6" v-model.number="maxConcurrent" @change="applySettings" class="w-full"/>
+                <div class="mt-2">
+                  <button v-if="!paused" @click="pauseProcessing" class="text-xs bg-gray-700 hover:bg-gray-800 text-white px-3 py-1 rounded">Pause</button>
+                  <button v-else @click="resumeProcessing" class="text-xs bg-green-700 hover:bg-green-800 text-white px-3 py-1 rounded">Resume</button>
+                </div>
+                <label class="flex items-center space-x-2 mt-3">
+                  <input type="checkbox" v-model="autoUpdateEnabled" @change="applySettings" />
+                  <span>Auto update</span>
+                </label>
+              </div>
+              <div class="p-4 border rounded md:col-span-2">
+                <div class="font-medium mb-2">Model Downloads</div>
+                <div v-for="(m, key) in modelProgress" :key="key" class="mb-3">
+                  <div class="text-sm mb-1">{{ key.toUpperCase() }} <span class="text-xs text-gray-500" v-if="m.percent !== undefined">{{ m.percent }}%</span></div>
+                  <div class="w-full bg-gray-200 rounded h-2">
+                    <div class="bg-blue-600 h-2 rounded" :style="{ width: (m.percent || 0) + '%' }"></div>
+                  </div>
+                </div>
+                <div v-if="Object.keys(modelStatus).length" class="text-xs text-gray-600">
+                  <div v-for="(s, key) in modelStatus" :key="key">{{ key.toUpperCase() }}: {{ s.present ? 'present' : 'missing' }}</div>
+                </div>
               </div>
             </div>
           </div>
@@ -455,7 +508,16 @@ document.addEventListener('DOMContentLoaded', () => {
         memoryUsage: '0.0',
         toastMessage: '',
         appVersion: '',
-        llmReady: false
+        llmReady: false,
+        gotMetrics: false,
+        updateInfo: null,
+        modelProgress: {},
+        modelStatus: {},
+        respectIdle: true,
+        maxConcurrent: 2,
+        paused: false,
+        autoUpdateEnabled: true,
+        updateReady: false
       }
     },
     async mounted() {
@@ -469,6 +531,15 @@ document.addEventListener('DOMContentLoaded', () => {
       if (v && v.success) this.appVersion = v.version;
       const llm = await window.electronAPI.getLLMStatus();
       if (llm && llm.success) this.llmReady = llm.isInitialized;
+      const s = await window.electronAPI.getProcessingSettings();
+      if (s && s.success) {
+        this.respectIdle = s.respectIdle;
+        this.maxConcurrent = s.maxConcurrent;
+        this.paused = s.paused;
+        this.autoUpdateEnabled = s.autoUpdateEnabled;
+      }
+      const ms = await window.electronAPI.getModelStatus();
+      if (ms && ms.success) this.modelStatus = ms.status || {};
     },
     methods: {
       showToast(message) {
@@ -481,6 +552,25 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) {
           this.showToast('Failed to check updates');
         }
+      },
+      async installUpdate() {
+        try {
+          await window.electronAPI.installUpdateNow();
+        } catch (e) {
+          this.showToast('Failed to install update');
+        }
+      },
+      async applySettings() {
+        await window.electronAPI.setProcessingSettings({ respectIdle: this.respectIdle, maxConcurrent: this.maxConcurrent, autoUpdateEnabled: this.autoUpdateEnabled });
+        this.showToast('Settings saved');
+      },
+      async pauseProcessing() {
+        const r = await window.electronAPI.pauseProcessing();
+        if (r && r.success) { this.paused = true; this.showToast('Paused'); }
+      },
+      async resumeProcessing() {
+        const r = await window.electronAPI.resumeProcessing();
+        if (r && r.success) { this.paused = false; this.showToast('Resumed'); }
       },
       async loadInitialData() {
         try {
@@ -528,6 +618,11 @@ document.addEventListener('DOMContentLoaded', () => {
           
           // Handle different types of updates
           switch (data.eventType) {
+            case 'system-metrics':
+              this.cpuUsage = data.data.cpuUsage;
+              this.memoryUsage = data.data.usedMem + '/' + data.data.totalMem;
+              this.gotMetrics = true;
+              break;
             case 'file-added':
               this.logs.unshift({
                 id: Date.now(),
@@ -606,6 +701,27 @@ document.addEventListener('DOMContentLoaded', () => {
                 type: 'warning',
                 message: `Update available ${data.data.latestVersion}. Download: ${data.data.downloadUrl}`
               });
+              this.updateInfo = data.data;
+              break;
+            case 'updater-update-available':
+              this.logs.unshift({
+                id: Date.now(), time: new Date().toLocaleTimeString(), type: 'warning',
+                message: `Updater: update available ${data.data && data.data.version ? data.data.version : ''}`
+              });
+              break;
+            case 'updater-update-downloaded':
+              this.logs.unshift({
+                id: Date.now(), time: new Date().toLocaleTimeString(), type: 'success',
+                message: `Updater: update downloaded`
+              });
+              this.showToast('Update downloaded. Ready to install.');
+              this.updateReady = true;
+              break;
+            case 'updater-error':
+              this.logs.unshift({
+                id: Date.now(), time: new Date().toLocaleTimeString(), type: 'error',
+                message: `Updater error: ${data.data && data.data.message ? data.data.message : ''}`
+              });
               break;
 
             case 'model-download-started':
@@ -615,15 +731,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 type: 'info',
                 message: `Model download started: ${data.data.type}`
               });
+              this.modelProgress[data.data.type] = { percent: 0 };
               break;
 
-              case 'model-download-progress':
+            case 'model-download-progress':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'info',
                 message: `Model ${data.data.type} ${data.data.percent || 0}%`
               });
+              this.modelProgress[data.data.type] = { percent: data.data.percent || 0 };
               break;
 
             case 'model-download-completed':
@@ -633,6 +751,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 type: 'success',
                 message: `Model downloaded: ${data.data.type}`
               });
+              this.modelProgress[data.data.type] = { percent: 100 };
+              this.modelStatus[data.data.type] = { present: true };
               break;
 
             case 'model-download-error':

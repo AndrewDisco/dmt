@@ -22,3 +22,4 @@
 .cspellcache
 package-lock.json
 /data/
+/dist/

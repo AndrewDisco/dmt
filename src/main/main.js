@@ -1,12 +1,14 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, powerMonitor, session } = require('electron');
 const path = require('path');
 const { initializeLlama, processTextWithLLM } = require('./llm');
 const { addFolderToConfig, loadConfig } = require('./config');
-const { initializeDatabase, getPendingFiles } = require('./database');
+const { initializeDatabase, getPendingFiles, waitForMigrations } = require('./database');
 const FileProcessingManager = require('./FileProcessingManager');
 const SystemTrayManager = require('./modules/system/SystemTrayManager');
+const os = require('os');
+let autoUpdaterRef = null;
 const { fetchBootstrapInfo, isUpdateAvailable } = require('./modules/network/BootstrapService');
-const { ensureModels } = require('./modules/models/ModelManager');
+const { ensureModels, modelExists } = require('./modules/models/ModelManager');
 
 // Initialize database
 const db = initializeDatabase();
@@ -39,24 +41,79 @@ const createWindow = () => {
       preload: path.join(__dirname, '../preload/preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
     },
   });
 
   // and load the index.html of the app.
   mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 
-  // Open the DevTools.
-  mainWindow.webContents.openDevTools();
+  // Open the DevTools in development only.
+  if (process.env.NODE_ENV === 'development') {
+    mainWindow.webContents.openDevTools();
+  }
   
   // Handle window close event
   mainWindow.on('close', (event) => {
-    // Minimize to tray instead of closing
-    event.preventDefault();
-    mainWindow.hide();
+    // On Linux, check if system tray is available
+    const platform = os.platform();
+    if (platform === 'linux') {
+      // On Linux, we might not have system tray support
+      // Check if we should minimize to tray or just hide
+      if (systemTrayManager && systemTrayManager.tray) {
+        // System tray is available, minimize to tray
+        event.preventDefault();
+        mainWindow.hide();
+      } else {
+        // No system tray available on Linux
+        // Give user a choice: minimize to dock/taskbar or quit
+        event.preventDefault();
+        mainWindow.hide();
+      }
+    } else {
+      // On Windows/macOS, minimize to tray
+      event.preventDefault();
+      mainWindow.hide();
+    }
   });
   
   return mainWindow;
 };
+
+// Set Content Security Policy via headers for dev/prod
+function applyContentSecurityPolicy() {
+  const isDev = process.env.NODE_ENV === 'development';
+  const cspProd = [
+    "default-src 'self'",
+    "script-src 'self' https://unpkg.com",
+    "style-src 'self'",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "font-src 'self' data:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'"
+  ].join('; ');
+  const cspDev = [
+    "default-src 'self' data:",
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "connect-src *",
+    "font-src 'self' data:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'"
+  ].join('; ');
+  const policy = isDev ? cspDev : cspProd;
+  const sess = session.defaultSession;
+  sess.webRequest.onHeadersReceived((details, callback) => {
+    const headers = details.responseHeaders || {};
+    headers['Content-Security-Policy'] = [policy];
+    callback({ responseHeaders: headers });
+  });
+}
 
 // Helper to send updates to renderer safely
 function sendRealTimeUpdate(eventType, data) {
@@ -78,24 +135,30 @@ async function runBootstrapChecks() {
     sendRealTimeUpdate('bootstrap-info', info);
 
     if (info && info.latestVersion && isUpdateAvailable(currentVersion, info.latestVersion)) {
-      // Prompt user about available update
       sendRealTimeUpdate('update-available', { currentVersion, latestVersion: info.latestVersion, downloadUrl: info.downloadUrl });
-      const choice = await dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        buttons: ['Download', 'Later'],
-        defaultId: 0,
-        title: 'Update Available',
-        message: `A new version (${info.latestVersion}) is available. You are on ${currentVersion}.`,
-        detail: 'Would you like to download the latest version?'
-      });
-      if (choice.response === 0 && info.downloadUrl) {
-        shell.openExternal(info.downloadUrl);
+      // Prefer electron-updater if available and enabled
+      const cfg = loadConfig();
+      const wantsAuto = cfg.settings && cfg.settings.autoUpdateEnabled;
+      if (autoUpdaterRef && wantsAuto) {
+        try { await autoUpdaterRef.checkForUpdatesAndNotify(); } catch (e) { console.warn('autoUpdater check failed:', e.message); }
+      } else {
+        const choice = await dialog.showMessageBox(mainWindow, {
+          type: 'info',
+          buttons: ['Download', 'Later'],
+          defaultId: 0,
+          title: 'Update Available',
+          message: `A new version (${info.latestVersion}) is available. You are on ${currentVersion}.`,
+          detail: 'Would you like to download the latest version?'
+        });
+        if (choice.response === 0 && info.downloadUrl) {
+          shell.openExternal(info.downloadUrl);
+        }
       }
     }
 
     // Ensure models exist locally; initiate background download if missing
     if (info && info.models) {
-      await ensureModels(info.models, (event, data) => sendRealTimeUpdate(event, data));
+      await ensureModels(info.models, (event, data) => sendRealTimeUpdate(event, data), info.modelChecksums || {});
     }
   } catch (error) {
     console.error('Bootstrap checks failed:', error);
@@ -191,6 +254,89 @@ ipcMain.handle('trigger-update-check', async () => {
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('install-update-now', async () => {
+  try {
+    if (autoUpdaterRef) {
+      autoUpdaterRef.quitAndInstall();
+      return { success: true };
+    }
+    return { success: false, error: 'Auto updater not available' };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+});
+
+// Processing settings controls
+ipcMain.handle('get-processing-settings', () => {
+  try {
+    if (!fileProcessingManager) return { success: false, error: 'Not ready' };
+    const cfg = loadConfig();
+    return {
+      success: true,
+      respectIdle: fileProcessingManager.respectIdle,
+      maxConcurrent: fileProcessingManager.maxConcurrent,
+      paused: !!fileProcessingManager.paused,
+      autoUpdateEnabled: cfg.settings ? !!cfg.settings.autoUpdateEnabled : true
+    };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+});
+
+ipcMain.handle('set-processing-settings', (event, settings) => {
+  try {
+    if (!fileProcessingManager) return { success: false, error: 'Not ready' };
+    if (typeof settings.maxConcurrent === 'number' && settings.maxConcurrent > 0) {
+      fileProcessingManager.maxConcurrent = Math.floor(settings.maxConcurrent);
+    }
+    if (typeof settings.respectIdle === 'boolean') {
+      fileProcessingManager.respectIdle = settings.respectIdle;
+    }
+    // Persist settings
+    const cfg = loadConfig();
+    cfg.settings = cfg.settings || {};
+    if (typeof settings.maxConcurrent === 'number') cfg.settings.maxConcurrent = Math.floor(settings.maxConcurrent);
+    if (typeof settings.respectIdle === 'boolean') cfg.settings.respectIdle = settings.respectIdle;
+    if (typeof settings.autoUpdateEnabled === 'boolean') cfg.settings.autoUpdateEnabled = settings.autoUpdateEnabled;
+    require('./config').saveConfig(cfg);
+    if (settings.autoUpdateEnabled && autoUpdaterRef) {
+      autoUpdaterRef.checkForUpdatesAndNotify().catch(() => {});
+    }
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+});
+
+ipcMain.handle('pause-processing', async () => {
+  try {
+    if (!fileProcessingManager) return { success: false, error: 'Not ready' };
+    await fileProcessingManager.pause();
+    return { success: true };
+  } catch (e) { return { success: false, error: e.message }; }
+});
+
+ipcMain.handle('resume-processing', async () => {
+  try {
+    if (!fileProcessingManager) return { success: false, error: 'Not ready' };
+    await fileProcessingManager.resume();
+    return { success: true };
+  } catch (e) { return { success: false, error: e.message }; }
+});
+
+ipcMain.handle('get-model-status', async () => {
+  try {
+    const info = await fetchBootstrapInfo(require('../../package.json').version);
+    const status = {};
+    for (const [type, url] of Object.entries(info.models || {})) {
+      status[type] = { present: modelExists(type, url), url };
+    }
+    return { success: true, status };
+  } catch (e) {
+    return { success: false, error: e.message };
   }
 });
 
@@ -349,12 +495,59 @@ ipcMain.on('real-time-update', (event, data) => {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.on('ready', async () => {
+  // Apply CSP before creating windows
+  applyContentSecurityPolicy();
   mainWindow = createWindow();
   
   // Initialize system tray
-  systemTrayManager = new SystemTrayManager(mainWindow);
-  systemTrayManager.createTray();
+  try {
+    systemTrayManager = new SystemTrayManager(mainWindow);
+    const trayCreated = systemTrayManager.createTray();
+    
+    // On Linux, if system tray is not available, show a notification
+    if (os.platform() === 'linux' && !trayCreated) {
+      console.log('System tray not available on Linux - application will run in background');
+      // You might want to show a dialog to inform the user
+    }
+  } catch (error) {
+    console.error('Failed to create system tray:', error);
+  }
   
+  // Setup auto-updater when available
+  try {
+    const { autoUpdater } = require('electron-updater');
+    autoUpdaterRef = autoUpdater;
+    autoUpdater.autoDownload = true;
+    autoUpdater.on('update-available', (info) => sendRealTimeUpdate('updater-update-available', info));
+    autoUpdater.on('update-downloaded', async (info) => {
+      sendRealTimeUpdate('updater-update-downloaded', info);
+      const cfg = loadConfig();
+      if (cfg.settings && cfg.settings.autoUpdateEnabled) {
+        const res = await dialog.showMessageBox(mainWindow, {
+          type: 'info',
+          buttons: ['Install and Restart', 'Later'],
+          defaultId: 0,
+          title: 'Update Ready',
+          message: 'A new version has been downloaded.',
+          detail: 'Install now?'
+        });
+        if (res.response === 0) {
+          setImmediate(() => autoUpdater.quitAndInstall());
+        }
+      }
+    });
+    autoUpdater.on('error', (err) => sendRealTimeUpdate('updater-error', { message: err.message }));
+    const cfg = loadConfig();
+    if (cfg.settings && cfg.settings.autoUpdateEnabled) {
+      try { await autoUpdater.checkForUpdatesAndNotify(); } catch (e) { console.warn('Auto update check failed:', e.message); }
+    }
+  } catch (e) {
+    console.log('electron-updater not available; continuing without auto updates');
+  }
+  
+  // Ensure DB migrations complete before heavy work
+  await waitForMigrations();
+
   // Initialize LLM
   llamaInstance = await initializeLlama();
   
@@ -380,11 +573,13 @@ app.on('window-all-closed', () => {
   }
 });
 
+// Handle app activation from system tray
 app.on('activate', () => {
   // On OS X it's common to re-create a window in the app when the
   // dock icon is clicked and there are no other windows open.
-  if (BrowserWindow.getAllWindows().length === 0) {
-    mainWindow = createWindow();
+  if (mainWindow) {
+    // On Linux, if system tray is not available, we still want to show the window
+    mainWindow.show();
   }
 });
 
@@ -396,15 +591,6 @@ app.on('before-quit', async () => {
   
   if (systemTrayManager) {
     systemTrayManager.destroyTray();
-  }
-});
-
-// Handle app activation from system tray
-app.on('activate', () => {
-  // On OS X it's common to re-create a window in the app when the
-  // dock icon is clicked and there are no other windows open.
-  if (mainWindow) {
-    mainWindow.show();
   }
 });
 

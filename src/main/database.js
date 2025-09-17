@@ -3,9 +3,15 @@ const fs = require('fs');
 const path = require('path');
 const { getDatabasePath } = require('./utils');
 
+let migrationsPromise = null;
+
 // Initialize the database
 function initializeDatabase() {
   const dbPath = getDatabasePath();
+  // In development, allow optional DB reset to ensure migrations are cleanly applied
+  if (process.env.NODE_ENV === 'development' && process.env.RECREATE_DB === '1') {
+    try { if (fs.existsSync(dbPath)) fs.rmSync(dbPath); } catch (e) { console.warn('Dev DB reset failed:', e.message); }
+  }
   
   // Ensure the directory exists
   const dbDir = path.dirname(dbPath);
@@ -83,7 +89,7 @@ function initializeDatabase() {
       )
     `);
     
-    // Migrations table to track schema version
+    // Migrations table to track applied migrations
     db.run(`
       CREATE TABLE IF NOT EXISTS migrations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,133 +98,69 @@ function initializeDatabase() {
         applied_at DATETIME
       )
     `);
-    
-    // Check current schema version and apply migrations
-    setTimeout(() => {
-      checkAndApplyMigrations(db);
-    }, 0);
+
+    // Apply pending migrations
+    migrationsPromise = applyPendingMigrations(db);
   });
   
   return db;
 }
 
-// Function to check current schema version and apply migrations
-async function checkAndApplyMigrations(db) {
+// Migration runner: applies versioned migration files in src/main/migrations
+async function applyPendingMigrations(db) {
   try {
-    // Get current app version
-    const packageJson = require('../../package.json');
-    const appVersion = packageJson.version;
-    
-    // Get last applied migration version
-    const lastMigrationVersion = await getLastMigrationVersion(db);
-    
-    console.log(`Current app version: ${appVersion}`);
-    console.log(`Last migration version: ${lastMigrationVersion}`);
-    
-    // Apply migrations if needed
-    if (needsMigration(lastMigrationVersion, appVersion)) {
-      console.log('Applying database migrations...');
-      applyMigrations(db, lastMigrationVersion, appVersion);
-    } else {
-      console.log('Database schema is up to date');
+    const migrationsDir = path.join(__dirname, 'migrations');
+    if (!fs.existsSync(migrationsDir)) {
+      console.log('No migrations directory found.');
+      return;
+    }
+    const files = fs.readdirSync(migrationsDir)
+      .filter(f => f.endsWith('.js'))
+      .sort(); // lexicographic sort like 001_*, 002_*
+
+    const applied = await getAppliedMigrations(db);
+    for (const file of files) {
+      const mod = require(path.join(migrationsDir, file));
+      const version = mod.id || path.basename(file, '.js');
+      if (applied.has(version)) {
+        continue;
+      }
+      console.log(`Applying migration ${version}: ${mod.description || ''}`);
+      if (typeof mod.up === 'function') {
+        // eslint-disable-next-line no-await-in-loop
+        await mod.up(db);
+      }
+      await recordMigration(db, version, mod.description || '');
+      console.log(`Migration ${version} applied.`);
     }
   } catch (error) {
-    console.error('Error checking database migrations:', error);
+    console.error('Error applying pending migrations:', error);
   }
 }
 
-// Function to get the last applied migration version
-function getLastMigrationVersion(db) {
+function getAppliedMigrations(db) {
   return new Promise((resolve, reject) => {
-    db.get(`
-      SELECT version FROM migrations 
-      ORDER BY applied_at DESC 
-      LIMIT 1
-    `, (err, row) => {
-      if (err) {
-        reject(err);
-      } else {
-        resolve(row ? row.version : '0.0.0');
-      }
+    db.all('SELECT version FROM migrations ORDER BY applied_at ASC', (err, rows) => {
+      if (err) return reject(err);
+      const set = new Set((rows || []).map(r => r.version));
+      resolve(set);
     });
   });
 }
 
-// Function to check if migration is needed
-function needsMigration(lastVersion, currentVersion) {
-  // Simple version comparison (major.minor.patch)
-  const lastParts = lastVersion.split('.').map(Number);
-  const currentParts = currentVersion.split('.').map(Number);
-  
-  // Compare major version
-  if (lastParts[0] < currentParts[0]) return true;
-  if (lastParts[0] > currentParts[0]) return false;
-  
-  // Compare minor version
-  if (lastParts[1] < currentParts[1]) return true;
-  if (lastParts[1] > currentParts[1]) return false;
-  
-  // Compare patch version
-  if (lastParts[2] < currentParts[2]) return true;
-  
-  return false;
+function recordMigration(db, version, description) {
+  return new Promise((resolve, reject) => {
+    const stmt = db.prepare('INSERT INTO migrations (version, description, applied_at) VALUES (?, ?, datetime(\'now\'))');
+    stmt.run([version, description], function(err) {
+      if (err) return reject(err);
+      resolve(this.lastID);
+    });
+    stmt.finalize();
+  });
 }
 
-// Function to apply migrations
-function applyMigrations(db, fromVersion, toVersion) {
-  try {
-    // Migration for version 1.0.0 - add enhanced columns to files table
-    if (needsMigration(fromVersion, '1.0.0')) {
-      console.log('Applying migration for version 1.0.0');
-      
-      // Add missing columns to files table
-      addMissingColumnsSync(db);
-      
-      // Record migration
-      db.run(`
-        INSERT INTO migrations (version, description, applied_at)
-        VALUES ('1.0.0', 'Add enhanced file processing columns', datetime('now'))
-      `);
-      
-      console.log('Migration for version 1.0.0 applied successfully');
-    }
-    
-    // Add more migrations for future versions as needed
-    // ...
-    
-  } catch (error) {
-    console.error('Error applying migrations:', error);
-  }
-}
-
-// Synchronous version of addMissingColumns for use in migrations
-function addMissingColumnsSync(db) {
-  try {
-    const columnsToAdd = [
-      { name: 'processing_status', type: 'TEXT' },
-      { name: 'quality_score', type: 'REAL' },
-      { name: 'summary', type: 'TEXT' },
-      { name: 'file_type', type: 'TEXT' },
-      { name: 'processing_method', type: 'TEXT' },
-      { name: 'text_length', type: 'INTEGER' },
-      { name: 'chunk_count', type: 'INTEGER' },
-      { name: 'page_count', type: 'INTEGER' }
-    ];
-    
-    for (const column of columnsToAdd) {
-      try {
-        db.run(`ALTER TABLE files ADD COLUMN ${column.name} ${column.type}`);
-        console.log(`Added column ${column.name} to files table`);
-      } catch (error) {
-        // Column may already exist, continue silently
-        if (!error.message.includes('duplicate column name')) {
-          console.error(`Error adding column ${column.name}:`, error.message);
-        }
-      }
-    }
-  } catch (error) {
-    console.error('Error adding missing columns:', error);
-  }
+function waitForMigrations() {
+  return migrationsPromise || Promise.resolve();
 }
 
 // Add a file to the database
@@ -466,6 +408,7 @@ function logFileProcessingError(db, filePath, errorMessage) {
 
 module.exports = {
   initializeDatabase,
+  waitForMigrations,
   addFileToDatabase,
   updateFileHashAndMetadata,
   addFileToProcessingQueue,

@@ -21,4 +21,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onRealTimeUpdate: (callback) => ipcRenderer.on('real-time-update', callback),
   removeRealTimeUpdateListener: (callback) => ipcRenderer.removeListener('real-time-update', callback)
   // Add more exposed functions here as needed
+  , getProcessingSettings: () => ipcRenderer.invoke('get-processing-settings')
+  , setProcessingSettings: (settings) => ipcRenderer.invoke('set-processing-settings', settings)
+  , pauseProcessing: () => ipcRenderer.invoke('pause-processing')
+  , resumeProcessing: () => ipcRenderer.invoke('resume-processing')
+  , getModelStatus: () => ipcRenderer.invoke('get-model-status')
+  , installUpdateNow: () => ipcRenderer.invoke('install-update-now')
 });

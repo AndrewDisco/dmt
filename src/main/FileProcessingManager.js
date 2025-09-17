@@ -25,10 +25,12 @@ class FileProcessingManager {
     this.maxRecursionDepth = 3; // Max recursion depth for chunking
     this.subscribers = new Set(); // For real-time updates
     this.systemMonitor = null;
+    this._prevCpu = null;
     this.parser = new FileParser();
     this.maxConcurrent = Number(process.env.MAX_CONCURRENT_PROCESSES || 2);
     this.activeCount = 0;
     this.respectIdle = true;
+    this.paused = false;
   }
 
   // Initialize file watchers for all configured folders
@@ -165,7 +167,7 @@ class FileProcessingManager {
       }
       
       // Start processing if not already running
-      if (!this.isProcessing) {
+      if (!this.isProcessing && !this.paused) {
         this.startProcessing();
       }
     } catch (error) {
@@ -196,6 +198,10 @@ class FileProcessingManager {
 
   _fillWorkers() {
     try {
+      if (this.paused) {
+        console.log('Processing paused; scheduler idle.');
+        return;
+      }
       if (this.respectIdle && this.powerMonitor) {
         const state = this.powerMonitor.getSystemIdleState(60);
         const isIdle = state === 'idle' || state === 'locked';
@@ -704,11 +710,26 @@ Summary:`;
   // Get system metrics (CPU, memory)
   getSystemMetrics() {
     try {
-      // Get CPU usage
+      // CPU usage sampling
       const cpus = os.cpus();
-      const cpuUsage = cpus.length > 0 ? 
-        cpus.reduce((sum, cpu) => sum + (cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.irq), 0) / cpus.length :
-        0;
+      let cpuPercent = 0;
+      if (this._prevCpu) {
+        let idleDelta = 0;
+        let totalDelta = 0;
+        cpus.forEach((cpu, idx) => {
+          const prev = this._prevCpu[idx];
+          const idle = cpu.times.idle - prev.idle;
+          const total = Object.values(cpu.times).reduce((a, b) => a + b, 0) - Object.values(prev).reduce((a, b) => a + b, 0);
+          idleDelta += idle;
+          totalDelta += total;
+        });
+        if (totalDelta > 0) {
+          const usage = 1 - idleDelta / totalDelta;
+          cpuPercent = Math.round(usage * 100);
+        }
+      }
+      // store snapshot
+      this._prevCpu = cpus.map(c => ({ ...c.times }));
       
       // Get memory usage
       const totalMem = os.totalmem();
@@ -717,7 +738,7 @@ Summary:`;
       const memUsagePercent = (usedMem / totalMem) * 100;
       
       return {
-        cpuUsage: Math.round(cpuUsage / 1000000), // Convert to MHz-like units
+        cpuUsage: cpuPercent,
         memUsage: Math.round(memUsagePercent),
         totalMem: Math.round(totalMem / (1024 * 1024 * 1024)), // GB
         usedMem: Math.round(usedMem / (1024 * 1024 * 1024)), // GB
@@ -778,6 +799,23 @@ Summary:`;
     } catch (error) {
       console.error('Error cleaning up file processing manager:', error);
     }
+  }
+
+  async pause() {
+    try {
+      this.paused = true;
+      await this.stopWatchingAll();
+      console.log('Processing paused.');
+    } catch (e) { console.error('Pause failed:', e); }
+  }
+
+  async resume() {
+    try {
+      this.paused = false;
+      await this.initializeWatchers();
+      this.startProcessing();
+      console.log('Processing resumed.');
+    } catch (e) { console.error('Resume failed:', e); }
   }
 }
 

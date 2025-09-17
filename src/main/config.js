@@ -22,7 +22,12 @@ function loadConfig() {
   return {
     selectedFolders: [],
     processingQueue: [],
-    processedFiles: []
+    processedFiles: [],
+    settings: {
+      autoUpdateEnabled: true,
+      respectIdle: true,
+      maxConcurrent: 2
+    }
   };
 }
 

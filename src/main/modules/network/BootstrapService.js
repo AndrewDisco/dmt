@@ -24,6 +24,11 @@ async function fetchBootstrapInfo(currentVersion) {
       // Use dummy scheme to simulate downloads during development
       llm: 'dummy://models/llm/LFM2-350M-UD-Q2_K_XL.gguf',
       vlm: 'dummy://models/vlm/example-vlm-model.bin'
+    },
+    modelChecksums: {
+      // Not used for dummy scheme; present for shape
+      llm: '0000000000000000000000000000000000000000000000000000000000000000',
+      vlm: '0000000000000000000000000000000000000000000000000000000000000000'
     }
   };
 }
