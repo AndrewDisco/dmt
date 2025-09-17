@@ -1,23 +1,19 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, powerMonitor, session } = require('electron');
 const path = require('path');
 const { initializeLlama, processTextWithLLM } = require('./llm');
-const { addFolderToConfig, loadConfig } = require('./config');
-const { initializeDatabase, getPendingFiles, waitForMigrations } = require('./database');
-const FileProcessingManager = require('./FileProcessingManager');
+const { addFolderToConfig, loadConfig, removeFolderFromConfig, saveConfig } = require('./config');
+const MainOrchestrator = require('./MainOrchestrator');
 const SystemTrayManager = require('./modules/system/SystemTrayManager');
 const os = require('os');
 let autoUpdaterRef = null;
 const { fetchBootstrapInfo, isUpdateAvailable } = require('./modules/network/BootstrapService');
 const { ensureModels, modelExists } = require('./modules/models/ModelManager');
 
-// Initialize database
-const db = initializeDatabase();
-
 // LLM instance
 let llamaInstance = null;
 
-// File processing manager
-let fileProcessingManager = null;
+// Main orchestrator
+let orchestrator = null;
 
 // System tray manager
 let systemTrayManager = null;
@@ -179,6 +175,14 @@ ipcMain.handle('select-folder', async () => {
     const folderPath = result.filePaths[0];
     // Add folder to config
     const success = addFolderToConfig(folderPath);
+    if (success && orchestrator) {
+      try {
+        await orchestrator.startWatchingFolder(folderPath);
+      } catch (err) {
+        console.error('Failed to start watching folder:', err);
+        return { success: false, folderPath: null, error: err.message };
+      }
+    }
     return {
       success,
       folderPath
@@ -191,6 +195,22 @@ ipcMain.handle('select-folder', async () => {
   };
 });
 
+ipcMain.handle('remove-folder', async (_event, folderPath) => {
+  if (!folderPath) {
+    return { success: false, error: 'No folder specified' };
+  }
+  const success = removeFolderFromConfig(folderPath);
+  if (success && orchestrator) {
+    try {
+      await orchestrator.removeFolder(folderPath);
+    } catch (err) {
+      console.error('Failed to stop watching folder:', err);
+      return { success: false, error: err.message };
+    }
+  }
+  return { success };
+});
+
 // Handle loading config
 ipcMain.handle('load-config', () => {
   return loadConfig();
@@ -199,7 +219,10 @@ ipcMain.handle('load-config', () => {
 // Handle getting processing status
 ipcMain.handle('get-processing-status', async () => {
   try {
-    const pendingFiles = await getPendingFiles(db);
+    if (!orchestrator) {
+      throw new Error('Orchestrator not initialized');
+    }
+    const pendingFiles = await orchestrator.getPendingItems();
     return {
       success: true,
       pendingFiles
@@ -272,13 +295,14 @@ ipcMain.handle('install-update-now', async () => {
 // Processing settings controls
 ipcMain.handle('get-processing-settings', () => {
   try {
-    if (!fileProcessingManager) return { success: false, error: 'Not ready' };
+    if (!orchestrator) return { success: false, error: 'Not ready' };
     const cfg = loadConfig();
+    const settings = orchestrator.getSettings();
     return {
       success: true,
-      respectIdle: fileProcessingManager.respectIdle,
-      maxConcurrent: fileProcessingManager.maxConcurrent,
-      paused: !!fileProcessingManager.paused,
+      respectIdle: !!settings.respectIdle,
+      maxConcurrent: settings.maxConcurrent,
+      paused: !!settings.paused,
       autoUpdateEnabled: cfg.settings ? !!cfg.settings.autoUpdateEnabled : true
     };
   } catch (e) {
@@ -288,20 +312,14 @@ ipcMain.handle('get-processing-settings', () => {
 
 ipcMain.handle('set-processing-settings', (event, settings) => {
   try {
-    if (!fileProcessingManager) return { success: false, error: 'Not ready' };
-    if (typeof settings.maxConcurrent === 'number' && settings.maxConcurrent > 0) {
-      fileProcessingManager.maxConcurrent = Math.floor(settings.maxConcurrent);
-    }
-    if (typeof settings.respectIdle === 'boolean') {
-      fileProcessingManager.respectIdle = settings.respectIdle;
-    }
-    // Persist settings
+    if (!orchestrator) return { success: false, error: 'Not ready' };
+    orchestrator.updateSettings(settings);
     const cfg = loadConfig();
     cfg.settings = cfg.settings || {};
     if (typeof settings.maxConcurrent === 'number') cfg.settings.maxConcurrent = Math.floor(settings.maxConcurrent);
     if (typeof settings.respectIdle === 'boolean') cfg.settings.respectIdle = settings.respectIdle;
     if (typeof settings.autoUpdateEnabled === 'boolean') cfg.settings.autoUpdateEnabled = settings.autoUpdateEnabled;
-    require('./config').saveConfig(cfg);
+    saveConfig(cfg);
     if (settings.autoUpdateEnabled && autoUpdaterRef) {
       autoUpdaterRef.checkForUpdatesAndNotify().catch(() => {});
     }
@@ -313,16 +331,24 @@ ipcMain.handle('set-processing-settings', (event, settings) => {
 
 ipcMain.handle('pause-processing', async () => {
   try {
-    if (!fileProcessingManager) return { success: false, error: 'Not ready' };
-    await fileProcessingManager.pause();
+    if (!orchestrator) return { success: false, error: 'Not ready' };
+    await orchestrator.pauseProcessing();
+    const cfg = loadConfig();
+    cfg.settings = cfg.settings || {};
+    cfg.settings.processingPaused = true;
+    saveConfig(cfg);
     return { success: true };
   } catch (e) { return { success: false, error: e.message }; }
 });
 
 ipcMain.handle('resume-processing', async () => {
   try {
-    if (!fileProcessingManager) return { success: false, error: 'Not ready' };
-    await fileProcessingManager.resume();
+    if (!orchestrator) return { success: false, error: 'Not ready' };
+    await orchestrator.resumeProcessing();
+    const cfg = loadConfig();
+    cfg.settings = cfg.settings || {};
+    cfg.settings.processingPaused = false;
+    saveConfig(cfg);
     return { success: true };
   } catch (e) { return { success: false, error: e.message }; }
 });
@@ -378,11 +404,11 @@ ipcMain.handle('get-folder-contents', async (event, folderPath) => {
 // Handle getting file/folder annotation
 ipcMain.handle('get-annotation', async (event, filePath) => {
   try {
-    // In a real implementation, this would retrieve the annotation from the database
-    // For now, we'll return a placeholder
+    if (!orchestrator) throw new Error('Not ready');
+    const annotation = await orchestrator.getAnnotation(filePath);
     return {
       success: true,
-      annotation: ''
+      annotation: annotation || ''
     };
   } catch (error) {
     console.error('Error getting annotation:', error);
@@ -396,9 +422,8 @@ ipcMain.handle('get-annotation', async (event, filePath) => {
 // Handle setting file/folder annotation
 ipcMain.handle('set-annotation', async (event, filePath, annotation) => {
   try {
-    // In a real implementation, this would save the annotation to the database
-    // For now, we'll just log it
-    console.log(`Setting annotation for ${filePath}: ${annotation}`);
+    if (!orchestrator) throw new Error('Not ready');
+    await orchestrator.setAnnotation(filePath, annotation);
     return {
       success: true
     };
@@ -414,21 +439,11 @@ ipcMain.handle('set-annotation', async (event, filePath, annotation) => {
 // Handle getting file metadata
 ipcMain.handle('get-file-metadata', async (event, filePath) => {
   try {
-    // In a real implementation, this would retrieve file metadata from the database
-    // For now, we'll return placeholder data
+    if (!orchestrator) throw new Error('Not ready');
+    const metadata = await orchestrator.getFileMetadata(filePath);
     return {
       success: true,
-      metadata: {
-        path: filePath,
-        name: filePath.split('/').pop(),
-        size: 1024000, // 1MB
-        created: new Date().toISOString(),
-        modified: new Date().toISOString(),
-        processingStatus: 'completed',
-        qualityScore: 0.85,
-        fileType: filePath.endsWith('.jpg') || filePath.endsWith('.png') ? 'image' : 'document',
-        annotations: 'This is a sample annotation'
-      }
+      metadata
     };
   } catch (error) {
     console.error('Error getting file metadata:', error);
@@ -442,34 +457,13 @@ ipcMain.handle('get-file-metadata', async (event, filePath) => {
 // Handle subscribing to processing updates
 ipcMain.handle('subscribe-to-processing-updates', async (event) => {
   try {
-    // Wait for file processing manager to be initialized
-    if (!fileProcessingManager) {
-      // Try to initialize it if not already done
-      console.log('File processing manager not initialized, attempting to initialize...');
-      
-      // Initialize LLM if not already done
-      if (!llamaInstance) {
-        llamaInstance = await initializeLlama();
-      }
-      
-      // Initialize file processing manager
-      fileProcessingManager = new FileProcessingManager(db, llamaInstance, mainWindow, powerMonitor);
-      
-      // Start watching folders
-      await fileProcessingManager.initializeWatchers();
+    if (!orchestrator) throw new Error('Not ready');
+    if (!orchestrator.getSettings().paused) {
+      await orchestrator.startBackgroundProcessing();
     }
-    
-    if (fileProcessingManager) {
-      fileProcessingManager.subscribeToUpdates(event.sender);
-      return {
-        success: true
-      };
-    } else {
-      return {
-        success: false,
-        error: 'File processing manager could not be initialized'
-      };
-    }
+    return {
+      success: true
+    };
   } catch (error) {
     console.error('Error subscribing to processing updates:', error);
     return {
@@ -479,41 +473,25 @@ ipcMain.handle('subscribe-to-processing-updates', async (event) => {
   }
 });
 
-// Handle listening for real-time updates
-ipcMain.on('real-time-update', (event, data) => {
-  try {
-    // Forward real-time updates to all subscribers
-    if (fileProcessingManager) {
-      fileProcessingManager.sendRealTimeUpdate(data.eventType, data.data);
-    }
-  } catch (error) {
-    console.error('Error handling real-time update:', error);
-  }
-});
-
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.on('ready', async () => {
-  // Apply CSP before creating windows
   applyContentSecurityPolicy();
   mainWindow = createWindow();
-  
-  // Initialize system tray
+
   try {
     systemTrayManager = new SystemTrayManager(mainWindow);
     const trayCreated = systemTrayManager.createTray();
-    
-    // On Linux, if system tray is not available, show a notification
     if (os.platform() === 'linux' && !trayCreated) {
       console.log('System tray not available on Linux - application will run in background');
-      // You might want to show a dialog to inform the user
     }
   } catch (error) {
     console.error('Failed to create system tray:', error);
   }
-  
-  // Setup auto-updater when available
+
+  const initialConfig = loadConfig();
+
   try {
     const { autoUpdater } = require('electron-updater');
     autoUpdaterRef = autoUpdater;
@@ -537,30 +515,68 @@ app.on('ready', async () => {
       }
     });
     autoUpdater.on('error', (err) => sendRealTimeUpdate('updater-error', { message: err.message }));
-    const cfg = loadConfig();
-    if (cfg.settings && cfg.settings.autoUpdateEnabled) {
-      try { await autoUpdater.checkForUpdatesAndNotify(); } catch (e) { console.warn('Auto update check failed:', e.message); }
+    if (initialConfig.settings && initialConfig.settings.autoUpdateEnabled) {
+      try {
+        await autoUpdater.checkForUpdatesAndNotify();
+      } catch (e) {
+        console.warn('Auto update check failed:', e.message);
+      }
     }
   } catch (e) {
     console.log('electron-updater not available; continuing without auto updates');
   }
-  
-  // Ensure DB migrations complete before heavy work
-  await waitForMigrations();
 
-  // Initialize LLM
-  llamaInstance = await initializeLlama();
-  
-  // Initialize file processing manager
-  fileProcessingManager = new FileProcessingManager(db, llamaInstance, mainWindow, powerMonitor);
-  
-  // Start watching folders
-  await fileProcessingManager.initializeWatchers();
+  orchestrator = new MainOrchestrator({ powerMonitor });
 
-  // Start system monitoring
-  try { fileProcessingManager.startSystemMonitoring(); } catch {}
+  if (initialConfig.settings) {
+    if (typeof initialConfig.settings.respectIdle === 'boolean') {
+      orchestrator.settings.respectIdle = initialConfig.settings.respectIdle;
+    }
+    if (typeof initialConfig.settings.maxConcurrent === 'number' && initialConfig.settings.maxConcurrent > 0) {
+      orchestrator.settings.maxConcurrent = Math.floor(initialConfig.settings.maxConcurrent);
+    }
+    if (initialConfig.settings.processingPaused) {
+      orchestrator.settings.paused = true;
+    }
+  }
 
-  // Run bootstrap checks (version + models)
+  const forwardedEvents = [
+    'system-metrics',
+    'file-queued',
+    'file-added',
+    'file-modified',
+    'file-removed',
+    'file-processing',
+    'file-processed',
+    'file-result',
+    'processing-error',
+    'folder-watching',
+    'watcher-error',
+    'annotation-updated'
+  ];
+
+  forwardedEvents.forEach((eventName) => {
+    orchestrator.on(eventName, (data) => sendRealTimeUpdate(eventName, data));
+  });
+
+  try {
+    llamaInstance = await initializeLlama();
+  } catch (err) {
+    console.error('Failed to initialize LLM:', err);
+    sendRealTimeUpdate('llm-error', { message: err.message });
+  }
+
+  const foldersToWatch = initialConfig.selectedFolders || [];
+  try {
+    await orchestrator.initialize({ folders: foldersToWatch, llamaInstance });
+    if (initialConfig.settings && initialConfig.settings.processingPaused) {
+      await orchestrator.pauseProcessing();
+    }
+  } catch (err) {
+    console.error('Failed to initialize orchestrator:', err);
+    sendRealTimeUpdate('processing-error', { error: err.message });
+  }
+
   await runBootstrapChecks();
 });
 
@@ -585,10 +601,10 @@ app.on('activate', () => {
 
 // Clean up when the app is quitting
 app.on('before-quit', async () => {
-  if (fileProcessingManager) {
-    await fileProcessingManager.cleanup();
+  if (orchestrator) {
+    await orchestrator.dispose();
   }
-  
+
   if (systemTrayManager) {
     systemTrayManager.destroyTray();
   }

@@ -240,10 +240,21 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       },
       async removeFolder(folderPath) {
-        // In a real implementation, we would remove the folder from config here
-        console.log('Remove folder:', folderPath);
-        // For now, we'll just show an alert
-        alert(`Would remove folder: ${folderPath}`);
+        try {
+          const result = await window.electronAPI.removeFolder(folderPath);
+          if (result && result.success) {
+            const config = await window.electronAPI.loadConfig();
+            this.folders = config.selectedFolders || [];
+            if (this.currentPath === folderPath) {
+              this.currentPath = '';
+              this.currentItems = [];
+            }
+          } else if (result && result.error) {
+            console.error('Failed to remove folder:', result.error);
+          }
+        } catch (error) {
+          console.error('Error removing folder:', error);
+        }
       },
       getFolderName(folderPath) {
         return folderPath.split('/').pop();

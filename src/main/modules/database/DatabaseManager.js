@@ -2,6 +2,14 @@ const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const fs = require('fs');
 
+function addColumnIfMissing(db, table, column, type) {
+  db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`, (err) => {
+    if (err && !String(err.message).includes('duplicate column name')) {
+      console.error(`Failed adding column ${column} to ${table}:`, err.message);
+    }
+  });
+}
+
 // Helper function to get database path
 function getDatabasePath() {
   try {
@@ -82,10 +90,18 @@ class DatabaseManager {
           text_length INTEGER,
           chunk_count INTEGER,
           page_count INTEGER,
+          source_modified_at DATETIME,
+          processed_at DATETIME,
+          last_seen_at DATETIME,
           created_at DATETIME,
           updated_at DATETIME
         )
       `);
+
+      // Ensure newer columns exist when upgrading from older schema
+      addColumnIfMissing(this.db, 'files', 'source_modified_at', 'DATETIME');
+      addColumnIfMissing(this.db, 'files', 'processed_at', 'DATETIME');
+      addColumnIfMissing(this.db, 'files', 'last_seen_at', 'DATETIME');
       
       // Processing queue table
       this.db.run(`
@@ -100,6 +116,8 @@ class DatabaseManager {
           FOREIGN KEY(file_id) REFERENCES files(id)
         )
       `);
+
+      this.db.run(`CREATE INDEX IF NOT EXISTS idx_processing_queue_status ON processing_queue(status, queued_at)`);
       
       // Manifest table
       this.db.run(`
@@ -177,10 +195,10 @@ class DatabaseManager {
     return new Promise((resolve, reject) => {
       const stmt = db.prepare(`
         INSERT OR IGNORE INTO files 
-        (filepath, parent_folder_id, annotation, sha3_hash, file_size, processing_status, quality_score, summary, file_type, processing_method, text_length, chunk_count, page_count, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+        (filepath, parent_folder_id, annotation, sha3_hash, file_size, processing_status, quality_score, summary, file_type, processing_method, text_length, chunk_count, page_count, source_modified_at, processed_at, last_seen_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), datetime('now'))
       `);
-      
+
       stmt.run([
         filePath,
         null, // parent_folder_id
@@ -194,7 +212,9 @@ class DatabaseManager {
         null, // processing_method
         null, // text_length
         null, // chunk_count
-        null  // page_count
+        null, // page_count
+        null, // source_modified_at
+        null  // processed_at
       ], function(err) {
         if (err) {
           reject(err);
@@ -202,7 +222,7 @@ class DatabaseManager {
           resolve(this.lastID);
         }
       });
-      
+
       stmt.finalize();
     });
   }
@@ -229,39 +249,56 @@ class DatabaseManager {
   }
 
   // Add file to processing queue
-  addFileToProcessingQueue(db, fileId) {
+  addFileToProcessingQueue(db, fileId, metadata = null) {
     return new Promise((resolve, reject) => {
-      const stmt = db.prepare(`
-        INSERT OR IGNORE INTO processing_queue 
-        (file_id, status, queued_at)
-        VALUES (?, 'pending', datetime('now'))
-      `);
-      
-      stmt.run([fileId], function(err) {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(this.lastID);
+      db.get(
+        `SELECT id FROM processing_queue WHERE file_id = ? AND status IN ('pending','processing')`,
+        [fileId],
+        (selectErr, row) => {
+          if (selectErr) {
+            return reject(selectErr);
+          }
+          if (row) {
+            return resolve(row.id);
+          }
+
+          const stmt = db.prepare(`
+            INSERT INTO processing_queue 
+            (file_id, status, metadata, queued_at)
+            VALUES (?, 'pending', ?, datetime('now'))
+          `);
+
+          stmt.run([fileId, metadata], function(err) {
+            if (err) {
+              reject(err);
+            } else {
+              resolve(this.lastID);
+            }
+          });
+
+          stmt.finalize();
         }
-      });
-      
-      stmt.finalize();
+      );
     });
   }
 
   // Get pending files from processing queue
-  getPendingFiles(db) {
+  getPendingFiles(db, limit = null) {
     return new Promise((resolve, reject) => {
-      db.all(`
+      const limitClause = typeof limit === 'number' ? ' LIMIT ?' : '';
+      const sql = `
         SELECT pq.id, pq.file_id, pq.status, pq.quality_score, pq.metadata, pq.queued_at, pq.processed_at,
                f.filepath, f.annotation, f.sha3_hash, f.file_size, f.created_at, f.updated_at,
                f.processing_status, f.quality_score as file_quality_score, f.summary, f.file_type,
-               f.processing_method, f.text_length, f.chunk_count, f.page_count
+               f.processing_method, f.text_length, f.chunk_count, f.page_count,
+               f.source_modified_at, f.processed_at as file_processed_at, f.last_seen_at
         FROM processing_queue pq
         JOIN files f ON pq.file_id = f.id
         WHERE pq.status = 'pending'
-        ORDER BY pq.queued_at ASC
-      `, (err, rows) => {
+        ORDER BY pq.queued_at ASC${limitClause}
+      `;
+      const params = typeof limit === 'number' ? [limit] : [];
+      db.all(sql, params, (err, rows) => {
         if (err) {
           reject(err);
         } else {
@@ -311,36 +348,91 @@ class DatabaseManager {
   // Save file processing record
   saveFileProcessingRecord(db, filePath, data) {
     return new Promise((resolve, reject) => {
-      const stmt = db.prepare(`
-        INSERT OR REPLACE INTO files 
-        (filepath, parent_folder_id, annotation, sha3_hash, file_size, processing_status, quality_score, summary, file_type, processing_method, text_length, chunk_count, page_count, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM files WHERE filepath = ?), datetime('now')), datetime('now'))
-      `);
-      
-      stmt.run([
-        filePath,
-        null, // parent_folder_id
-        data.annotation || null,
+      const nowIso = new Date().toISOString();
+      const processedAt = data.processedAt || nowIso;
+      const lastSeenAt = data.lastSeenAt || nowIso;
+      const updateSql = `
+        UPDATE files
+        SET sha3_hash = ?,
+            file_size = ?,
+            processing_status = ?,
+            quality_score = ?,
+            summary = ?,
+            file_type = ?,
+            processing_method = ?,
+            text_length = ?,
+            chunk_count = ?,
+            page_count = ?,
+            source_modified_at = ?,
+            processed_at = ?,
+            last_seen_at = ?,
+            updated_at = datetime('now')
+        WHERE filepath = ?
+      `;
+
+      const params = [
         data.hash || null,
         data.size || null,
-        data.processingStatus || null,
-        data.qualityScore || null,
+        data.processingStatus || 'completed',
+        typeof data.qualityScore === 'number' ? data.qualityScore : null,
         data.summary || null,
         data.fileType || null,
         data.processingMethod || null,
         data.textLength || null,
         data.chunkCount || null,
         data.pageCount || null,
+        data.sourceModifiedAt || null,
+        processedAt,
+        lastSeenAt,
         filePath
-      ], function(err) {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(this.lastID);
+      ];
+
+      db.run(updateSql, params, function(updateErr) {
+        if (updateErr) {
+          return reject(updateErr);
         }
+
+        if (this.changes && this.changes > 0) {
+          return resolve(this.changes);
+        }
+
+        const insertSql = `
+          INSERT INTO files
+          (filepath, parent_folder_id, annotation, sha3_hash, file_size, processing_status, quality_score, summary, file_type, processing_method, text_length, chunk_count, page_count, source_modified_at, processed_at, last_seen_at, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+        `;
+
+        const annotation = Object.prototype.hasOwnProperty.call(data, 'annotation') ? data.annotation : null;
+
+        db.run(
+          insertSql,
+          [
+            filePath,
+            null,
+            annotation,
+            data.hash || null,
+            data.size || null,
+            data.processingStatus || 'completed',
+            typeof data.qualityScore === 'number' ? data.qualityScore : null,
+            data.summary || null,
+            data.fileType || null,
+            data.processingMethod || null,
+            data.textLength || null,
+            data.chunkCount || null,
+            data.pageCount || null,
+            data.sourceModifiedAt || null,
+            processedAt,
+            lastSeenAt
+          ],
+          function(insertErr) {
+            if (insertErr) {
+              reject(insertErr);
+            } else {
+              resolve(this.lastID);
+            }
+          }
+        );
       });
-      
-      stmt.finalize();
     });
   }
 
@@ -426,6 +518,67 @@ class DatabaseManager {
           resolve(row);
         }
       });
+    });
+  }
+
+  async setFileAnnotation(db, filePath, annotation) {
+    await this.addFileToDatabase(db, filePath);
+    return new Promise((resolve, reject) => {
+      db.run(
+        `UPDATE files SET annotation = ?, updated_at = datetime('now') WHERE filepath = ?`,
+        [annotation, filePath],
+        function(err) {
+          if (err) {
+            reject(err);
+          } else {
+            resolve(this.changes);
+          }
+        }
+      );
+    });
+  }
+
+  getFileAnnotation(db, filePath) {
+    return new Promise((resolve, reject) => {
+      db.get(`SELECT annotation FROM files WHERE filepath = ?`, [filePath], (err, row) => {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(row ? row.annotation : null);
+        }
+      });
+    });
+  }
+
+  markFileSeen(db, filePath, seenAt = new Date().toISOString()) {
+    return new Promise((resolve, reject) => {
+      db.run(
+        `UPDATE files SET last_seen_at = ?, updated_at = datetime('now') WHERE filepath = ?`,
+        [seenAt, filePath],
+        function(err) {
+          if (err) {
+            reject(err);
+          } else {
+            resolve(this.changes);
+          }
+        }
+      );
+    });
+  }
+
+  updateFileProcessingStatus(db, filePath, status) {
+    return new Promise((resolve, reject) => {
+      db.run(
+        `UPDATE files SET processing_status = ?, updated_at = datetime('now') WHERE filepath = ?`,
+        [status, filePath],
+        function(err) {
+          if (err) {
+            reject(err);
+          } else {
+            resolve(this.changes);
+          }
+        }
+      );
     });
   }
 

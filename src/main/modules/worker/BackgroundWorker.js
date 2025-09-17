@@ -1,87 +1,257 @@
-// Background worker module
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+function createHashStream(filePath) {
+  return new Promise((resolve, reject) => {
+    let hash;
+    try {
+      hash = crypto.createHash('sha3-256');
+    } catch (err) {
+      // Fallback for environments without sha3 support
+      hash = crypto.createHash('sha256');
+    }
+
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+    stream.on('error', (error) => reject(error));
+  });
+}
+
 class BackgroundWorker {
-  constructor(database, queue, llmProcessor, vlmProcessor) {
-    this.db = database;
+  constructor({
+    databaseManager,
+    db,
+    queue,
+    fileParser,
+    llmProcessor = null,
+    vlmProcessor = null,
+    eventBus = null,
+    powerMonitor = null,
+    respectIdle = false,
+    concurrency = 2,
+    intervalMs = 5000
+  }) {
+    this.dbManager = databaseManager;
+    this.db = db;
     this.queue = queue;
+    this.fileParser = fileParser;
     this.llmProcessor = llmProcessor;
     this.vlmProcessor = vlmProcessor;
+    this.eventBus = eventBus;
+    this.powerMonitor = powerMonitor;
+    this.respectIdle = respectIdle;
+    this.concurrency = Math.max(1, Number(concurrency) || 1);
+    this.intervalMs = intervalMs;
+    this.timer = null;
     this.running = false;
-    this.intervalId = null;
   }
 
-  // Start background processing
   start() {
-    if (this.running) {
+    if (this.timer) {
       console.log('Background worker already running');
       return;
     }
-    
-    this.running = true;
-    console.log('Starting background worker...');
-    
-    // Process queue every 10 seconds
-    this.intervalId = setInterval(() => {
-      this.processQueue();
-    }, 10000);
-    
-    // Process folders every 30 seconds
-    setInterval(() => {
-      this.processFolders();
-    }, 30000);
+    this.timer = setInterval(() => this.tick(), this.intervalMs);
+    this.tick().catch((err) => console.error('Initial background tick failed:', err));
   }
 
-  // Stop background processing
   stop() {
-    if (!this.running) {
-      console.log('Background worker not running');
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  setConcurrency(value) {
+    if (!Number.isNaN(Number(value)) && Number(value) > 0) {
+      this.concurrency = Math.floor(Number(value));
+    }
+  }
+
+  setRespectIdle(enabled) {
+    this.respectIdle = !!enabled;
+  }
+
+  setIntervalMs(intervalMs) {
+    if (!Number.isNaN(Number(intervalMs)) && Number(intervalMs) >= 1000) {
+      this.intervalMs = Number(intervalMs);
+      if (this.timer) {
+        this.stop();
+        this.start();
+      }
+    }
+  }
+
+  async tick() {
+    if (this.running) {
       return;
     }
-    
-    this.running = false;
-    console.log('Stopping background worker...');
-    
-    if (this.intervalId) {
-      clearInterval(this.intervalId);
-      this.intervalId = null;
-    }
-  }
 
-  // Process folders
-  async processFolders() {
-    try {
-      console.log('Processing folders...');
-      
-      // In a real implementation, this would scan configured folders and add new files to the database
-      // For now, we'll just log that folder processing is happening
-      console.log('Folder processing completed');
-    } catch (error) {
-      console.error('Error processing folders:', error);
-    }
-  }
-
-  // Process queue
-  async processQueue() {
-    try {
-      console.log('Processing queue...');
-      
-      // Process queue with appropriate processor
-      await this.queue.processQueue({
-        processFile: async (queueItem) => {
-          // Determine processor based on file type
-          if (queueItem.file_type === 'image') {
-            // Use VLM processor for images
-            return await this.vlmProcessor.processFile(queueItem);
-          } else {
-            // Use LLM processor for text files
-            return await this.llmProcessor.processFile(queueItem);
-          }
+    if (this.respectIdle && this.powerMonitor) {
+      try {
+        const state = this.powerMonitor.getSystemIdleState(60);
+        const isIdle = state === 'idle' || state === 'locked';
+        if (!isIdle) {
+          console.log('Skipping background processing - system not idle');
+          return;
         }
-      });
-      
-      console.log('Queue processing completed');
-    } catch (error) {
-      console.error('Error processing queue:', error);
+      } catch (err) {
+        console.warn('Unable to determine idle state:', err.message);
+      }
     }
+
+    this.running = true;
+    try {
+      await this.queue.processQueue(
+        {
+          processFile: async (queueItem) => this.processQueueItem(queueItem),
+          onProcessed: async (queueItem, result) => this.handleProcessed(queueItem, result),
+          onError: async (queueItem, error) => this.handleProcessingError(queueItem, error)
+        },
+        { concurrency: this.concurrency }
+      );
+    } catch (err) {
+      console.error('Background worker tick failed:', err);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  async processQueueItem(queueItem) {
+    const metadata = this.parseMetadata(queueItem.metadata);
+    this.emitEvent('file-processing', {
+      filePath: queueItem.filepath,
+      queueId: queueItem.id,
+      reason: metadata.reason || 'background'
+    });
+
+    const result = await this.processFile(queueItem, metadata);
+    return result;
+  }
+
+  async handleProcessed(queueItem, result) {
+    this.emitEvent('file-processed', {
+      filePath: queueItem.filepath,
+      queueId: queueItem.id,
+      qualityScore: result.qualityScore || null,
+      hash: result.metadata ? result.metadata.hash : null
+    });
+    this.emitEvent('file-result', {
+      filePath: queueItem.filepath,
+      data: result.metadata || {}
+    });
+  }
+
+  async handleProcessingError(queueItem, error) {
+    try {
+      await this.dbManager.logFileProcessingError(this.db, queueItem.filepath, error.message || String(error));
+    } catch (logErr) {
+      console.error('Failed to log processing error:', logErr);
+    }
+
+    this.emitEvent('processing-error', {
+      filePath: queueItem.filepath,
+      queueId: queueItem.id,
+      error: error.message || String(error)
+    });
+  }
+
+  parseMetadata(raw) {
+    if (!raw) return {};
+    try {
+      return JSON.parse(raw);
+    } catch (err) {
+      return {};
+    }
+  }
+
+  emitEvent(eventType, data) {
+    if (!this.eventBus || typeof this.eventBus.emit !== 'function') {
+      return;
+    }
+    try {
+      this.eventBus.emit(eventType, data);
+    } catch (err) {
+      console.error('Failed emitting background event:', err);
+    }
+  }
+
+  async processFile(queueItem, queueMetadata) {
+    const filePath = queueItem.filepath;
+    let stats;
+    try {
+      stats = await fs.promises.stat(filePath);
+    } catch (err) {
+      throw new Error(`File not accessible: ${filePath}`);
+    }
+
+    const fileType = this.fileParser ? this.fileParser.getFileType(filePath) : 'unknown';
+    const hash = await createHashStream(filePath);
+
+    let summary = null;
+    let textLength = null;
+    let chunkCount = null;
+    let pageCount = null;
+    let processingMethod = 'checksum';
+    let qualityScore = queueItem.file_quality_score || null;
+
+    if (['text', 'pdf', 'document'].includes(fileType) && this.fileParser) {
+      try {
+        const parsed = await this.fileParser.parseFile(filePath);
+        if (parsed && typeof parsed.content === 'string') {
+          summary = parsed.content.substring(0, 200);
+          textLength = parsed.content.length;
+          chunkCount = Math.max(1, Math.ceil(parsed.content.length / 2000));
+        }
+        if (parsed && parsed.pageCount) {
+          pageCount = parsed.pageCount;
+        }
+      } catch (err) {
+        console.warn(`Failed to fully parse ${path.basename(filePath)}:`, err.message);
+      }
+      processingMethod = 'checksum+parse';
+      if (qualityScore === null) {
+        qualityScore = 0.5;
+      }
+    } else if (fileType === 'image') {
+      processingMethod = 'checksum+image-intake';
+      if (qualityScore === null) {
+        qualityScore = 0.5;
+      }
+    }
+
+    const processedAt = new Date().toISOString();
+    const sourceModifiedAt = stats.mtime.toISOString();
+
+    const recordData = {
+      hash,
+      size: stats.size,
+      processingStatus: 'completed',
+      qualityScore,
+      summary,
+      fileType,
+      processingMethod,
+      textLength,
+      chunkCount,
+      pageCount,
+      sourceModifiedAt,
+      processedAt,
+      lastSeenAt: processedAt
+    };
+
+    await this.dbManager.saveFileProcessingRecord(this.db, filePath, recordData);
+
+    return {
+      qualityScore,
+      metadata: {
+        hash,
+        size: stats.size,
+        processedAt,
+        reason: queueMetadata.reason || 'background'
+      }
+    };
   }
 }
 

@@ -3,5 +3,10 @@
     "/home/dipankar/Documents"
   ],
   "processingQueue": [],
-  "processedFiles": []
+  "processedFiles": [],
+  "settings": {
+    "maxConcurrent": 2,
+    "respectIdle": true,
+    "autoUpdateEnabled": true
+  }
 }

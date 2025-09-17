@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   triggerUpdateCheck: () => ipcRenderer.invoke('trigger-update-check'),
   getFolderContents: (folderPath) => ipcRenderer.invoke('get-folder-contents', folderPath),
+  removeFolder: (folderPath) => ipcRenderer.invoke('remove-folder', folderPath),
   getAnnotation: (filePath) => ipcRenderer.invoke('get-annotation', filePath),
   setAnnotation: (filePath, annotation) => ipcRenderer.invoke('set-annotation', filePath, annotation),
   getFileMetadata: (filePath) => ipcRenderer.invoke('get-file-metadata', filePath),

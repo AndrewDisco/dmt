@@ -26,7 +26,8 @@ function loadConfig() {
     settings: {
       autoUpdateEnabled: true,
       respectIdle: true,
-      maxConcurrent: 2
+      maxConcurrent: 2,
+      processingPaused: false
     }
   };
 }
