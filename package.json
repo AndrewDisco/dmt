@@ -5,6 +5,7 @@
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
+    "predev": "npm run build:css",
     "dev": "NODE_ENV=development electron .",
     "build": "electron-builder",
     "build:css": "npx tailwindcss -i ./src/renderer/styles.css -o ./src/renderer/dist/dist.css",

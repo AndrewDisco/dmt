@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getProcessingStatus: () => ipcRenderer.invoke('get-processing-status'),
   processTextWithLLM: (text) => ipcRenderer.invoke('process-text-with-llm', text),
   getLLMStatus: () => ipcRenderer.invoke('get-llm-status'),
+  getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  triggerUpdateCheck: () => ipcRenderer.invoke('trigger-update-check'),
   getFolderContents: (folderPath) => ipcRenderer.invoke('get-folder-contents', folderPath),
   getAnnotation: (filePath) => ipcRenderer.invoke('get-annotation', filePath),
   setAnnotation: (filePath, annotation) => ipcRenderer.invoke('set-annotation', filePath, annotation),

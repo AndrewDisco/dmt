@@ -374,6 +374,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const App = {
     template: `
       <div id="app" class="min-h-screen bg-gray-100">
+        <!-- Toast -->
+        <div v-if="toastMessage" class="fixed top-4 right-4 bg-black text-white px-4 py-2 rounded shadow-lg z-50">
+          {{ toastMessage }}
+        </div>
         <div class="container mx-auto px-4 py-6">
           <!-- Data Boxes -->
           <div class="grid grid-cols-1 md:grid-cols-5 gap-6 mb-6">
@@ -407,6 +411,16 @@ document.addEventListener('DOMContentLoaded', () => {
             >
               {{ showAdvanced ? 'Hide Advanced' : 'Show Advanced' }} ▼
             </button>
+            <button 
+              @click="checkForUpdates"
+              class="ml-4 text-sm bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded"
+            >
+              Check for updates
+            </button>
+            <span class="ml-2 text-xs text-gray-600" v-if="appVersion">v{{ appVersion }}</span>
+            <span class="ml-2 text-xs" :class="llmReady ? 'text-green-600' : 'text-gray-500'">
+              LLM: {{ llmReady ? 'ready' : 'not ready' }}
+            </span>
           </div>
           
           <!-- Advanced Section (Processing Logs) -->
@@ -438,7 +452,10 @@ document.addEventListener('DOMContentLoaded', () => {
         filesInQueue: 0,
         estimatedValue: '0',
         cpuUsage: 0,
-        memoryUsage: '0.0'
+        memoryUsage: '0.0',
+        toastMessage: '',
+        appVersion: '',
+        llmReady: false
       }
     },
     async mounted() {
@@ -447,8 +464,24 @@ document.addEventListener('DOMContentLoaded', () => {
       
       // Subscribe to real-time updates
       await this.subscribeToRealTimeUpdates();
+      // Get app version
+      const v = await window.electronAPI.getAppVersion();
+      if (v && v.success) this.appVersion = v.version;
+      const llm = await window.electronAPI.getLLMStatus();
+      if (llm && llm.success) this.llmReady = llm.isInitialized;
     },
     methods: {
+      showToast(message) {
+        this.toastMessage = message;
+        setTimeout(() => { this.toastMessage = ''; }, 3000);
+      },
+      async checkForUpdates() {
+        try {
+          await window.electronAPI.triggerUpdateCheck();
+        } catch (e) {
+          this.showToast('Failed to check updates');
+        }
+      },
       async loadInitialData() {
         try {
           // Load config to get initial folder count
@@ -536,6 +569,16 @@ document.addEventListener('DOMContentLoaded', () => {
               const valueIncrease = Math.round(data.data.qualityScore * 100);
               this.estimatedValue = (parseInt(this.estimatedValue.replace(/,/g, '')) + valueIncrease).toLocaleString();
               break;
+            
+            case 'file-result':
+              // Secondary event with detailed payload
+              this.logs.unshift({
+                id: Date.now(),
+                time: new Date().toLocaleTimeString(),
+                type: 'info',
+                message: `Result saved: ${data.data.filePath}`
+              });
+              break;
               
             case 'processing-error':
               this.logs.unshift({
@@ -543,6 +586,61 @@ document.addEventListener('DOMContentLoaded', () => {
                 time: new Date().toLocaleTimeString(),
                 type: 'error',
                 message: `Processing error: ${data.data.filePath} - ${data.data.error}`
+              });
+              this.showToast(`Error: ${data.data.error}`);
+              break;
+
+            case 'bootstrap-info':
+              this.logs.unshift({
+                id: Date.now(),
+                time: new Date().toLocaleTimeString(),
+                type: 'info',
+                message: `Bootstrap: current ${data.data.currentVersion} latest ${data.data.latestVersion}`
+              });
+              break;
+
+            case 'update-available':
+              this.logs.unshift({
+                id: Date.now(),
+                time: new Date().toLocaleTimeString(),
+                type: 'warning',
+                message: `Update available ${data.data.latestVersion}. Download: ${data.data.downloadUrl}`
+              });
+              break;
+
+            case 'model-download-started':
+              this.logs.unshift({
+                id: Date.now(),
+                time: new Date().toLocaleTimeString(),
+                type: 'info',
+                message: `Model download started: ${data.data.type}`
+              });
+              break;
+
+              case 'model-download-progress':
+              this.logs.unshift({
+                id: Date.now(),
+                time: new Date().toLocaleTimeString(),
+                type: 'info',
+                message: `Model ${data.data.type} ${data.data.percent || 0}%`
+              });
+              break;
+
+            case 'model-download-completed':
+              this.logs.unshift({
+                id: Date.now(),
+                time: new Date().toLocaleTimeString(),
+                type: 'success',
+                message: `Model downloaded: ${data.data.type}`
+              });
+              break;
+
+            case 'model-download-error':
+              this.logs.unshift({
+                id: Date.now(),
+                time: new Date().toLocaleTimeString(),
+                type: 'error',
+                message: `Model download failed: ${data.data.type} - ${data.data.error}`
               });
               break;
               

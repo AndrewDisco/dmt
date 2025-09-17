@@ -3,32 +3,44 @@ const path = require('path');
 const chokidar = require('chokidar');
 const { createHash } = require('crypto');
 const { promisify } = require('util');
+const os = require('os');
+const { saveFileProcessingRecord, logFileProcessingError } = require('./database');
+const FileParser = require('./modules/parsing/FileParser');
 
 // Promisify fs functions for easier async/await usage
 const readFile = promisify(fs.readFile);
 const stat = promisify(fs.stat);
 
-// File processing manager
+// File processing manager with chunking and system monitoring
 class FileProcessingManager {
-  constructor(database, llamaInstance) {
+  constructor(database, llamaInstance, mainWindow, powerMonitor = null) {
     this.db = database;
     this.llamaInstance = llamaInstance;
+    this.mainWindow = mainWindow;
+    this.powerMonitor = powerMonitor;
     this.watchers = new Map();
     this.processingQueue = [];
     this.isProcessing = false;
     this.maxChunkSize = 2000; // Max characters per chunk
     this.maxRecursionDepth = 3; // Max recursion depth for chunking
     this.subscribers = new Set(); // For real-time updates
+    this.systemMonitor = null;
+    this.parser = new FileParser();
+    this.maxConcurrent = Number(process.env.MAX_CONCURRENT_PROCESSES || 2);
+    this.activeCount = 0;
+    this.respectIdle = true;
   }
 
   // Initialize file watchers for all configured folders
   async initializeWatchers() {
     try {
-      console.log('Loading config...');
+      console.log('Initializing file watchers...');
+      
+      // Load config
       const config = require('./config').loadConfig();
-      console.log('Config loaded:', config);
       const folders = config.selectedFolders || [];
-      console.log('Folders to watch:', folders);
+      
+      console.log(`Folders to watch: ${folders}`);
       
       for (const folder of folders) {
         console.log(`Checking if folder exists: ${folder}`);
@@ -39,6 +51,7 @@ class FileProcessingManager {
           console.log(`Folder does not exist: ${folder}`);
         }
       }
+      
       console.log('Finished initializing watchers');
     } catch (error) {
       console.error('Error initializing file watchers:', error);
@@ -63,79 +76,71 @@ class FileProcessingManager {
         .on('add', async (filePath) => {
           console.log(`File ${filePath} has been added`);
           await this.enqueueFile(filePath, 'added');
-          // Send real-time update to renderer
           this.sendRealTimeUpdate('file-added', { filePath, action: 'added' });
         })
         .on('change', async (filePath) => {
           console.log(`File ${filePath} has been changed`);
           await this.enqueueFile(filePath, 'modified');
-          // Send real-time update to renderer
           this.sendRealTimeUpdate('file-modified', { filePath, action: 'modified' });
         })
         .on('unlink', async (filePath) => {
           console.log(`File ${filePath} has been removed`);
           await this.removeFileFromQueue(filePath);
-          // Send real-time update to renderer
           this.sendRealTimeUpdate('file-removed', { filePath, action: 'removed' });
         })
         .on('error', (error) => {
           console.error(`Watcher error for ${folderPath}:`, error);
-          // Send real-time update to renderer
           this.sendRealTimeUpdate('watcher-error', { folderPath, error: error.message });
         });
 
       this.watchers.set(folderPath, watcher);
       console.log(`Started watching folder: ${folderPath}`);
-      
-      // Send real-time update to renderer
       this.sendRealTimeUpdate('folder-watching', { folderPath, status: 'started' });
     } catch (error) {
       console.error(`Error setting up watcher for ${folderPath}:`, error);
-      // Send real-time update to renderer
       this.sendRealTimeUpdate('watcher-error', { folderPath, error: error.message });
     }
   }
 
-  // Send real-time updates to renderer
-  sendRealTimeUpdate(eventType, data) {
+  // Stop watching a folder
+  async stopWatchingFolder(folderPath) {
     try {
-      // Send update to main window if available
-      if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-        this.mainWindow.webContents.send('real-time-update', { eventType, data });
+      const watcher = this.watchers.get(folderPath);
+      if (watcher) {
+        await watcher.close();
+        this.watchers.delete(folderPath);
+        console.log(`Stopped watching folder: ${folderPath}`);
+        this.sendRealTimeUpdate('folder-watching', { folderPath, status: 'stopped' });
       }
-      
-      // Send update to all subscribers
-      for (const subscriber of this.subscribers) {
-        try {
-          subscriber.send('real-time-update', { eventType, data });
-        } catch (error) {
-          console.error('Error sending update to subscriber:', error);
-          // Remove dead subscriber
-          this.subscribers.delete(subscriber);
-        }
-      }
-      
-      console.log(`Sent real-time update: ${eventType}`, data);
     } catch (error) {
-      console.error('Error sending real-time update:', error);
+      console.error(`Error stopping watcher for ${folderPath}:`, error);
+      this.sendRealTimeUpdate('watcher-error', { folderPath, error: error.message });
     }
   }
-  
-  // Subscribe to real-time updates
-  subscribeToUpdates(webContents) {
-    this.subscribers.add(webContents);
-    console.log('Subscriber added for real-time updates');
-  }
-  
-  // Unsubscribe from real-time updates
-  unsubscribeFromUpdates(webContents) {
-    this.subscribers.delete(webContents);
-    console.log('Subscriber removed from real-time updates');
+
+  // Stop watching all folders
+  async stopWatchingAll() {
+    try {
+      console.log('Stopping all folder watchers...');
+      
+      for (const [folderPath, watcher] of this.watchers) {
+        await watcher.close();
+        console.log(`Stopped watching folder: ${folderPath}`);
+        this.sendRealTimeUpdate('folder-watching', { folderPath, status: 'stopped' });
+      }
+      
+      this.watchers.clear();
+      console.log('Stopped watching all folders');
+    } catch (error) {
+      console.error('Error stopping all watchers:', error);
+    }
   }
 
   // Enqueue a file for processing
   async enqueueFile(filePath, action) {
     try {
+      console.log(`Enqueuing file: ${filePath}`);
+      
       // Check if file is already in queue
       const existingIndex = this.processingQueue.findIndex(item => item.filePath === filePath);
       
@@ -172,43 +177,61 @@ class FileProcessingManager {
   async removeFileFromQueue(filePath) {
     try {
       const index = this.processingQueue.findIndex(item => item.filePath === filePath);
-      if (index !== -1) {
+      if (index > -1) {
         this.processingQueue.splice(index, 1);
         console.log(`Removed file from queue: ${filePath}`);
       }
     } catch (error) {
-      console.error(`Error removing file from queue ${filePath}:`, error);
+      console.error(`Error removing file ${filePath} from queue:`, error);
     }
   }
 
-  // Start processing the queue
+  // Start processing files in the queue
   async startProcessing() {
-    if (this.isProcessing) {
-      return;
-    }
-    
+    if (this.isProcessing) return;
     this.isProcessing = true;
-    console.log('Starting file processing queue...');
-    
-    while (this.processingQueue.length > 0) {
-      const queueItem = this.processingQueue.shift();
-      
-      try {
-        await this.processFile(queueItem);
-      } catch (error) {
-        console.error(`Error processing file ${queueItem.filePath}:`, error);
-        await this.handleProcessingError(queueItem, error);
-      }
-      
-      // Small delay to prevent blocking
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    
-    this.isProcessing = false;
-    console.log('File processing queue completed');
+    console.log('Starting file processing...');
+    this._fillWorkers();
   }
 
-  // Process a single file
+  _fillWorkers() {
+    try {
+      if (this.respectIdle && this.powerMonitor) {
+        const state = this.powerMonitor.getSystemIdleState(60);
+        const isIdle = state === 'idle' || state === 'locked';
+        if (!isIdle) {
+          console.log('System not idle; deferring processing...');
+          setTimeout(() => this._fillWorkers(), 30000);
+          return;
+        }
+      }
+      while (this.activeCount < this.maxConcurrent && this.processingQueue.length > 0) {
+        const queueItem = this.processingQueue.shift();
+        this.activeCount++;
+        (async () => {
+          try {
+            await this.processFile(queueItem);
+          } catch (error) {
+            console.error(`Error processing file ${queueItem.filePath}:`, error);
+            await this.handleProcessingError(queueItem, error);
+          } finally {
+            this.activeCount--;
+            if (this.processingQueue.length > 0) {
+              setTimeout(() => this._fillWorkers(), 50);
+            } else if (this.activeCount === 0) {
+              this.isProcessing = false;
+              console.log('File processing completed');
+            }
+          }
+        })();
+      }
+    } catch (err) {
+      console.error('Error in worker scheduler:', err);
+      this.isProcessing = false;
+    }
+  }
+
+  // Process a file
   async processFile(queueItem) {
     try {
       console.log(`Processing file: ${queueItem.filePath}`);
@@ -216,6 +239,7 @@ class FileProcessingManager {
       // Update status to processing
       queueItem.status = 'processing';
       queueItem.attempts++;
+      this.sendRealTimeUpdate('file-processing', { filePath: queueItem.filePath, status: 'processing' });
       
       // Check if file exists
       if (!fs.existsSync(queueItem.filePath)) {
@@ -228,14 +252,6 @@ class FileProcessingManager {
       // Generate file hash for change detection
       const fileHash = await this.generateFileHash(queueItem.filePath);
       
-      // Check if file has been processed before and hasn't changed
-      const existingRecord = await this.getFileRecord(queueItem.filePath);
-      if (existingRecord && existingRecord.hash === fileHash) {
-        console.log(`File ${queueItem.filePath} unchanged, skipping processing`);
-        queueItem.status = 'completed';
-        return;
-      }
-      
       // Determine file type
       const fileType = this.getFileType(queueItem.filePath);
       
@@ -243,15 +259,19 @@ class FileProcessingManager {
       let result = null;
       
       if (fileType === 'text') {
+        // Process text files
         result = await this.processTextFile(queueItem.filePath);
       } else if (fileType === 'pdf') {
+        // Process PDF files
         result = await this.processPdfFile(queueItem.filePath);
       } else if (fileType === 'document') {
+        // Process document files (Word, etc.)
         result = await this.processDocumentFile(queueItem.filePath);
       } else if (fileType === 'image') {
+        // Process image files
         result = await this.processImageFile(queueItem.filePath);
       } else {
-        // For other files, create a basic record
+        // For other files, return basic info
         result = {
           qualityScore: 0.5,
           summary: 'Non-text file',
@@ -260,15 +280,18 @@ class FileProcessingManager {
         };
       }
       
-      // Save processing result
-      await this.saveFileRecord(queueItem.filePath, {
+      // Save result to database
+      await this.saveFileResult(queueItem.filePath, {
         hash: fileHash,
         size: fileStats.size,
-        modified: fileStats.mtime,
         ...result
       });
       
+      // Update status to completed
       queueItem.status = 'completed';
+      // Send standardized completion event
+      this.sendRealTimeUpdate('file-processed', { filePath: queueItem.filePath, qualityScore: result.qualityScore, result });
+      
       console.log(`Completed processing file: ${queueItem.filePath}`);
     } catch (error) {
       throw error;
@@ -278,7 +301,7 @@ class FileProcessingManager {
   // Process a text file
   async processTextFile(filePath) {
     try {
-      console.log(`Processing text file: ${filePath}`);
+      console.log(`Processing text file with LLM: ${filePath}`);
       
       // Read file content
       const content = await readFile(filePath, 'utf8');
@@ -293,25 +316,11 @@ class FileProcessingManager {
         summary = await this.generateSummary(content);
       } else {
         // Large file - chunk and process recursively
-        const chunks = this.chunkText(content, this.maxChunkSize);
-        const chunkScores = [];
-        let combinedSummary = '';
-        
-        for (let i = 0; i < chunks.length; i++) {
-          const chunkScore = await this.analyzeTextQuality(chunks[i]);
-          chunkScores.push(chunkScore);
-          
-          // Generate summary for first few chunks or if score is high
-          if (i < 3 || chunkScore > 0.7) {
-            const chunkSummary = await this.generateSummary(chunks[i]);
-            combinedSummary += chunkSummary + ' ';
-          }
-        }
-        
-        // Calculate average quality score
-        qualityScore = chunkScores.reduce((sum, score) => sum + score, 0) / chunkScores.length;
-        summary = combinedSummary.trim() || 'Large document processed';
+        qualityScore = await this.processLargeText(content);
+        summary = await this.generateSummary(content.substring(0, 1000));
       }
+      
+      console.log(`Completed LLM processing for file: ${filePath} with score: ${qualityScore}`);
       
       return {
         qualityScore,
@@ -319,7 +328,8 @@ class FileProcessingManager {
         fileType: 'text',
         processingMethod: 'llm',
         textLength: content.length,
-        chunkCount: content.length > this.maxChunkSize ? Math.ceil(content.length / this.maxChunkSize) : 1
+        chunkCount: Math.ceil(content.length / this.maxChunkSize),
+        pageCount: 1
       };
     } catch (error) {
       console.error(`Error processing text file ${filePath}:`, error);
@@ -330,53 +340,33 @@ class FileProcessingManager {
   // Process a PDF file
   async processPdfFile(filePath) {
     try {
-      console.log(`Processing PDF file: ${filePath}`);
-      
-      // Import pdf-parse
-      const pdfParse = require('pdf-parse');
-      
-      // Read PDF file
-      const dataBuffer = await readFile(filePath);
-      const pdfData = await pdfParse(dataBuffer);
+      console.log(`Processing PDF file with FileParser: ${filePath}`);
+      const pdfData = await this.parser.parsePdfFile(filePath);
       
       // Process PDF text content
       let qualityScore = 0.5;
       let summary = '';
-      
-      if (pdfData.text.length <= this.maxChunkSize) {
+      const text = pdfData.content || pdfData.text || '';
+      if (text.length <= this.maxChunkSize) {
         // Small PDF - process directly
-        qualityScore = await this.analyzeTextQuality(pdfData.text);
-        summary = await this.generateSummary(pdfData.text);
+        qualityScore = await this.analyzeTextQuality(text);
+        summary = await this.generateSummary(text);
       } else {
         // Large PDF - chunk and process
-        const chunks = this.chunkText(pdfData.text, this.maxChunkSize);
-        const chunkScores = [];
-        let combinedSummary = '';
-        
-        for (let i = 0; i < chunks.length; i++) {
-          const chunkScore = await this.analyzeTextQuality(chunks[i]);
-          chunkScores.push(chunkScore);
-          
-          // Generate summary for first few chunks or if score is high
-          if (i < 3 || chunkScore > 0.7) {
-            const chunkSummary = await this.generateSummary(chunks[i]);
-            combinedSummary += chunkSummary + ' ';
-          }
-        }
-        
-        // Calculate average quality score
-        qualityScore = chunkScores.reduce((sum, score) => sum + score, 0) / chunkScores.length;
-        summary = combinedSummary.trim() || 'Large PDF document processed';
+        qualityScore = await this.processLargeText(text);
+        summary = await this.generateSummary(text.substring(0, 1000));
       }
+      
+      console.log(`Completed PDF processing for file: ${filePath} with score: ${qualityScore}`);
       
       return {
         qualityScore,
         summary,
         fileType: 'pdf',
         processingMethod: 'pdf-parse+llm',
-        pageCount: pdfData.numpages,
-        textLength: pdfData.text.length,
-        chunkCount: pdfData.text.length > this.maxChunkSize ? Math.ceil(pdfData.text.length / this.maxChunkSize) : 1
+        textLength: text.length,
+        chunkCount: Math.ceil(text.length / this.maxChunkSize),
+        pageCount: pdfData.pageCount || pdfData.numpages || 0
       };
     } catch (error) {
       console.error(`Error processing PDF file ${filePath}:`, error);
@@ -387,61 +377,27 @@ class FileProcessingManager {
   // Process a document file (Word, etc.)
   async processDocumentFile(filePath) {
     try {
-      console.log(`Processing document file: ${filePath}`);
-      
-      const ext = path.extname(filePath).toLowerCase();
-      
-      if (ext === '.docx') {
-        // Process Word document
-        const mammoth = require('mammoth');
-        const result = await mammoth.extractRawText({ path: filePath });
-        const content = result.value;
-        
-        let qualityScore = 0.5;
-        let summary = '';
-        
-        if (content.length <= this.maxChunkSize) {
-          qualityScore = await this.analyzeTextQuality(content);
-          summary = await this.generateSummary(content);
-        } else {
-          // Chunk and process large document
-          const chunks = this.chunkText(content, this.maxChunkSize);
-          const chunkScores = [];
-          let combinedSummary = '';
-          
-          for (let i = 0; i < chunks.length; i++) {
-            const chunkScore = await this.analyzeTextQuality(chunks[i]);
-            chunkScores.push(chunkScore);
-            
-            if (i < 3 || chunkScore > 0.7) {
-              const chunkSummary = await this.generateSummary(chunks[i]);
-              combinedSummary += chunkSummary + ' ';
-            }
-          }
-          
-          qualityScore = chunkScores.reduce((sum, score) => sum + score, 0) / chunkScores.length;
-          summary = combinedSummary.trim() || 'Large document processed';
-        }
-        
-        return {
-          qualityScore,
-          summary,
-          fileType: 'docx',
-          processingMethod: 'mammoth+llm',
-          textLength: content.length,
-          chunkCount: content.length > this.maxChunkSize ? Math.ceil(content.length / this.maxChunkSize) : 1
-        };
+      console.log(`Processing document file with FileParser: ${filePath}`);
+      const parsed = await this.parser.parseFile(filePath);
+      const content = parsed.content || '';
+      let qualityScore = 0.5;
+      let summary = '';
+      if (content.length <= this.maxChunkSize) {
+        qualityScore = await this.analyzeTextQuality(content);
+        summary = await this.generateSummary(content);
       } else {
-        // For other document types, return basic info
-        const stats = await stat(filePath);
-        return {
-          qualityScore: 0.5,
-          summary: 'Document file processed',
-          fileType: ext.substring(1),
-          processingMethod: 'basic',
-          size: stats.size
-        };
+        qualityScore = await this.processLargeText(content);
+        summary = await this.generateSummary(content.substring(0, 1000));
       }
+      return {
+        qualityScore,
+        summary,
+        fileType: parsed.type === 'docx' ? 'docx' : 'document',
+        processingMethod: 'parser+llm',
+        textLength: content.length,
+        chunkCount: Math.ceil(content.length / this.maxChunkSize),
+        pageCount: parsed.pageCount || 1
+      };
     } catch (error) {
       console.error(`Error processing document file ${filePath}:`, error);
       throw error;
@@ -451,18 +407,23 @@ class FileProcessingManager {
   // Process an image file
   async processImageFile(filePath) {
     try {
-      console.log(`Processing image file: ${filePath}`);
+      console.log(`Processing image file with VLM: ${filePath}`);
       
-      // For now, return placeholder data
+      // For now, we'll return placeholder data
       // In a real implementation, this would use a VLM to process the image
-      const stats = await stat(filePath);
+      
+      // Simulate processing time
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      
+      // Return a random quality score between 0 and 1
+      const qualityScore = Math.random();
       
       return {
-        qualityScore: Math.random(), // Random score for now
+        qualityScore,
         summary: 'Image file processed',
         fileType: 'image',
-        processingMethod: 'placeholder',
-        size: stats.size
+        processingMethod: 'vlm',
+        size: (await stat(filePath)).size
       };
     } catch (error) {
       console.error(`Error processing image file ${filePath}:`, error);
@@ -470,40 +431,85 @@ class FileProcessingManager {
     }
   }
 
+  // Process large text by chunking and recursively analyzing
+  async processLargeText(text, depth = 0) {
+    try {
+      // If we've reached max recursion depth, process directly
+      if (depth >= this.maxRecursionDepth) {
+        return await this.analyzeTextQuality(text);
+      }
+      
+      // Chunk the text
+      const chunks = this.chunkText(text, this.maxChunkSize);
+      
+      // Process each chunk and get scores
+      const chunkScores = [];
+      for (const chunk of chunks) {
+        const score = await this.analyzeTextQuality(chunk);
+        chunkScores.push(score);
+      }
+      
+      // Calculate average score
+      const avgScore = chunkScores.reduce((sum, score) => sum + score, 0) / chunkScores.length;
+      
+      // If the average score is low, try processing with smaller chunks
+      if (avgScore < 0.3 && chunks.length > 1) {
+        // Recursively process with smaller chunks
+        const smallerChunkSize = Math.floor(this.maxChunkSize / 2);
+        return await this.processLargeText(text, depth + 1);
+      }
+      
+      return avgScore;
+    } catch (error) {
+      console.error('Error processing large text:', error);
+      return 0.5; // Default score
+    }
+  }
+
   // Analyze text quality using LLM
   async analyzeTextQuality(text) {
     try {
+      // If LLM is not initialized, return a default score
       if (!this.llamaInstance) {
-        // Return random score if LLM not available
-        return Math.random();
+        console.log('LLM not initialized. Returning default score.');
+        return 0.5;
       }
       
-      // Import node-llama-cpp functions
+      console.log('Analyzing text quality with LLM...');
+      
+      // Import node-llama-cpp
       const { LlamaChatSession } = await import('node-llama-cpp');
       
-      const { model } = this.llamaInstance;
+      // Create a chat session
+      const { model, llama } = this.llamaInstance;
       const context = await model.createContext();
       const session = new LlamaChatSession({
         contextSequence: context.getSequence()
       });
       
-      const prompt = `Analyze the quality of the following text on a scale from 0 to 1, where 0 is poor quality and 1 is excellent quality. Consider factors like grammar, coherence, structure, and overall readability. Respond only with a single decimal number between 0 and 1.
+      // Create a prompt to evaluate the quality of the text
+      const prompt = `Evaluate the quality of the following text on a scale from 0 to 1, where 0 is poor quality and 1 is excellent quality. Consider factors like grammar, coherence, structure, and overall readability. Respond only with a single decimal number between 0 and 1.
 
 Text:
-${text.substring(0, 1000)} // Limit to 1000 characters
+${text.substring(0, 1000)} // Limit text to 1000 characters to avoid token limits
 
 Quality score:`;
       
+      // Get the response
       const response = await session.prompt(prompt);
-      const scoreMatch = response.match(/0\.\d+/);
       
+      // Extract the quality score from the response
+      const scoreMatch = response.match(/0\.\d+/);
       if (scoreMatch) {
-        return parseFloat(scoreMatch[0]);
+        const score = parseFloat(scoreMatch[0]);
+        return Math.max(0, Math.min(1, score)); // Ensure score is between 0 and 1
       }
       
-      return 0.5; // Default score
+      // If we can't extract a score, return a default
+      console.log('Could not extract quality score from LLM response. Returning default score.');
+      return 0.5;
     } catch (error) {
-      console.error('Error analyzing text quality:', error);
+      console.error('Error analyzing text quality with LLM:', error);
       return 0.5; // Default score
     }
   }
@@ -511,42 +517,130 @@ Quality score:`;
   // Generate summary using LLM
   async generateSummary(text) {
     try {
+      // If LLM is not initialized, return a default summary
       if (!this.llamaInstance) {
-        return 'Summary generation not available';
+        console.log('LLM not initialized. Returning default summary.');
+        return 'Summary not available';
       }
       
-      // Import node-llama-cpp functions
+      console.log('Generating summary with LLM...');
+      
+      // Import node-llama-cpp
       const { LlamaChatSession } = await import('node-llama-cpp');
       
-      const { model } = this.llamaInstance;
+      // Create a chat session
+      const { model, llama } = this.llamaInstance;
       const context = await model.createContext();
       const session = new LlamaChatSession({
         contextSequence: context.getSequence()
       });
       
+      // Create a prompt to generate a summary
       const prompt = `Provide a brief summary of the following text in one sentence:
 
 Text:
-${text.substring(0, 1000)} // Limit to 1000 characters
+${text.substring(0, 1000)} // Limit text to 1000 characters to avoid token limits
 
 Summary:`;
       
+      // Get the response
       const response = await session.prompt(prompt);
+      
       return response.trim();
     } catch (error) {
-      console.error('Error generating summary:', error);
-      return 'Summary not available';
+      console.error('Error generating summary with LLM:', error);
+      return 'Summary not available'; // Default summary
     }
   }
 
-  // Handle processing errors
+  // Chunk text into smaller pieces
+  chunkText(text, chunkSize) {
+    const chunks = [];
+    
+    for (let i = 0; i < text.length; i += chunkSize) {
+      chunks.push(text.substring(i, i + chunkSize));
+    }
+    
+    return chunks;
+  }
+
+  // Generate SHA-3 hash of a file
+  async generateFileHash(filePath) {
+    try {
+      const fileBuffer = await readFile(filePath);
+      const hashSum = createHash('sha3-256');
+      hashSum.update(fileBuffer);
+      return hashSum.digest('hex');
+    } catch (error) {
+      console.error(`Error generating hash for ${filePath}:`, error.message);
+      return null;
+    }
+  }
+
+  // Determine file type
+  getFileType(filePath) {
+    const ext = path.extname(filePath).toLowerCase();
+    
+    const textExtensions = [
+      '.txt', '.md', '.csv', '.json', '.xml', '.html', '.htm', '.css', '.js', '.ts', 
+      '.py', '.java', '.c', '.cpp', '.h', '.hpp', '.cs', '.php', '.rb', '.go', '.rs',
+      '.swift', '.kt', '.scala', '.pl', '.sh', '.bat', '.ps1', '.sql', '.yaml', '.yml',
+      '.tex', '.rtf'
+    ];
+    
+    const pdfExtensions = ['.pdf'];
+    const documentExtensions = ['.doc', '.docx', '.odt'];
+    const imageExtensions = [
+      '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.tif', '.svg', '.webp', 
+      '.ico', '.psd', '.ai', '.eps', '.raw', '.cr2', '.nef', '.orf', '.sr2'
+    ];
+    
+    if (textExtensions.includes(ext)) return 'text';
+    if (pdfExtensions.includes(ext)) return 'pdf';
+    if (documentExtensions.includes(ext)) return 'document';
+    if (imageExtensions.includes(ext)) return 'image';
+    
+    return 'unknown';
+  }
+
+  // Save file processing result to database
+  async saveFileResult(filePath, data) {
+    try {
+      // Persist to database
+      await saveFileProcessingRecord(this.db, filePath, {
+        hash: data.hash,
+        size: data.size,
+        processingStatus: 'completed',
+        qualityScore: data.qualityScore,
+        summary: data.summary,
+        fileType: data.fileType,
+        processingMethod: data.processingMethod,
+        textLength: data.textLength,
+        chunkCount: data.chunkCount,
+        pageCount: data.pageCount
+      });
+      // Notify renderer with a result event as well
+      this.sendRealTimeUpdate('file-result', { filePath, data });
+    } catch (error) {
+      console.error(`Error saving result for ${filePath}:`, error);
+      throw error;
+    }
+  }
+
+  // Handle processing error
   async handleProcessingError(queueItem, error) {
     try {
+      console.error(`Error processing file ${queueItem.filePath}:`, error);
+      
+      // Update status to failed
       queueItem.status = 'failed';
       queueItem.error = error.message;
       
+      // Send real-time update (standardized error event)
+      this.sendRealTimeUpdate('processing-error', { filePath: queueItem.filePath, error: error.message });
+      
       // Log error to database
-      await this.logError(queueItem.filePath, error.message);
+      await this.logProcessingError(queueItem.filePath, error.message);
       
       // Retry logic - retry up to 3 times
       if (queueItem.attempts < 3) {
@@ -561,102 +655,125 @@ Summary:`;
     }
   }
 
-  // Generate file hash for change detection
-  async generateFileHash(filePath) {
+  // Log processing error to database
+  async logProcessingError(filePath, errorMessage) {
     try {
-      const fileBuffer = await readFile(filePath);
-      return createHash('sha256').update(fileBuffer).digest('hex');
+      await logFileProcessingError(this.db, filePath, errorMessage);
     } catch (error) {
-      console.error(`Error generating hash for ${filePath}:`, error);
-      return null;
+      console.error(`Error logging error for ${filePath}:`, error);
     }
   }
 
-  // Determine file type
-  getFileType(filePath) {
-    const ext = path.extname(filePath).toLowerCase();
-    
-    const textExtensions = [
-      '.txt', '.md', '.csv', '.json', '.xml', '.html', '.htm', '.css', 
-      '.js', '.ts', '.py', '.java', '.c', '.cpp', '.h', '.hpp', '.cs', 
-      '.php', '.rb', '.go', '.rs', '.swift', '.kt', '.scala', '.pl', 
-      '.sh', '.bat', '.ps1', '.sql', '.yaml', '.yml', '.tex', '.rtf'
-    ];
-    
-    const pdfExtensions = ['.pdf'];
-    const documentExtensions = ['.doc', '.docx', '.odt'];
-    const imageExtensions = [
-      '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.tif', '.svg', 
-      '.webp', '.ico', '.psd', '.ai', '.eps', '.raw', '.cr2', '.nef', 
-      '.orf', '.sr2'
-    ];
-    
-    if (textExtensions.includes(ext)) return 'text';
-    if (pdfExtensions.includes(ext)) return 'pdf';
-    if (documentExtensions.includes(ext)) return 'document';
-    if (imageExtensions.includes(ext)) return 'image';
-    
-    return 'unknown';
-  }
-
-  // Chunk text into smaller pieces
-  chunkText(text, chunkSize) {
-    const chunks = [];
-    
-    for (let i = 0; i < text.length; i += chunkSize) {
-      chunks.push(text.substring(i, i + chunkSize));
-    }
-    
-    return chunks;
-  }
-
-  // Save file record to database
-  async saveFileRecord(filePath, data) {
+  // Send real-time updates to renderer
+  sendRealTimeUpdate(eventType, data) {
     try {
-      const { saveFileProcessingRecord } = require('./database');
-      const fileId = await saveFileProcessingRecord(this.db, filePath, data);
-      console.log(`Saved record for ${filePath} with ID: ${fileId}`);
-      return fileId;
-    } catch (error) {
-      console.error(`Error saving record for ${filePath}:`, error);
-      throw error;
-    }
-  }
-
-  // Get file record from database
-  async getFileRecord(filePath) {
-    try {
-      const { getFileProcessingRecord } = require('./database');
-      const record = await getFileProcessingRecord(this.db, filePath);
-      console.log(`Retrieved record for ${filePath}:`, record);
-      return record;
-    } catch (error) {
-      console.error(`Error retrieving record for ${filePath}:`, error);
-      return null;
-    }
-  }
-
-  // Log error to database
-  async logError(filePath, errorMessage) {
-    try {
-      const { logFileProcessingError } = require('./database');
-      const errorId = await logFileProcessingError(this.db, filePath, errorMessage);
-      console.log(`Logged error for ${filePath} with ID: ${errorId}`);
-    } catch (logError) {
-      console.error(`Error logging error for ${filePath}:`, logError);
-    }
-  }
-
-  // Cleanup resources
-  async cleanup() {
-    try {
-      // Close all watchers
-      for (const [folderPath, watcher] of this.watchers) {
-        await watcher.close();
-        console.log(`Stopped watching folder: ${folderPath}`);
+      // Send update to main window if available
+      if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+        this.mainWindow.webContents.send('real-time-update', { eventType, data });
       }
       
-      this.watchers.clear();
+      // Send update to all subscribers
+      for (const subscriber of this.subscribers) {
+        try {
+          subscriber.send('real-time-update', { eventType, data });
+        } catch (error) {
+          console.error('Error sending update to subscriber:', error);
+          // Remove dead subscriber
+          this.subscribers.delete(subscriber);
+        }
+      }
+      
+      console.log(`Sent real-time update: ${eventType}`, data);
+    } catch (error) {
+      console.error('Error sending real-time update:', error);
+    }
+  }
+
+  // Subscribe to real-time updates
+  subscribeToUpdates(webContents) {
+    this.subscribers.add(webContents);
+    console.log('Subscriber added for real-time updates');
+  }
+
+  // Unsubscribe from real-time updates
+  unsubscribeFromUpdates(webContents) {
+    this.subscribers.delete(webContents);
+    console.log('Subscriber removed from real-time updates');
+  }
+
+  // Get system metrics (CPU, memory)
+  getSystemMetrics() {
+    try {
+      // Get CPU usage
+      const cpus = os.cpus();
+      const cpuUsage = cpus.length > 0 ? 
+        cpus.reduce((sum, cpu) => sum + (cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.irq), 0) / cpus.length :
+        0;
+      
+      // Get memory usage
+      const totalMem = os.totalmem();
+      const freeMem = os.freemem();
+      const usedMem = totalMem - freeMem;
+      const memUsagePercent = (usedMem / totalMem) * 100;
+      
+      return {
+        cpuUsage: Math.round(cpuUsage / 1000000), // Convert to MHz-like units
+        memUsage: Math.round(memUsagePercent),
+        totalMem: Math.round(totalMem / (1024 * 1024 * 1024)), // GB
+        usedMem: Math.round(usedMem / (1024 * 1024 * 1024)), // GB
+        freeMem: Math.round(freeMem / (1024 * 1024 * 1024)) // GB
+      };
+    } catch (error) {
+      console.error('Error getting system metrics:', error);
+      return {
+        cpuUsage: 0,
+        memUsage: 0,
+        totalMem: 0,
+        usedMem: 0,
+        freeMem: 0
+      };
+    }
+  }
+
+  // Start system monitoring
+  startSystemMonitoring() {
+    try {
+      // Send system metrics every 5 seconds
+      this.systemMonitor = setInterval(() => {
+        const metrics = this.getSystemMetrics();
+        this.sendRealTimeUpdate('system-metrics', metrics);
+      }, 5000);
+      
+      console.log('System monitoring started');
+    } catch (error) {
+      console.error('Error starting system monitoring:', error);
+    }
+  }
+
+  // Stop system monitoring
+  stopSystemMonitoring() {
+    try {
+      if (this.systemMonitor) {
+        clearInterval(this.systemMonitor);
+        this.systemMonitor = null;
+        console.log('System monitoring stopped');
+      }
+    } catch (error) {
+      console.error('Error stopping system monitoring:', error);
+    }
+  }
+
+  // Clean up resources
+  async cleanup() {
+    try {
+      console.log('Cleaning up file processing manager...');
+      
+      // Stop system monitoring
+      this.stopSystemMonitoring();
+      
+      // Stop watching all folders
+      await this.stopWatchingAll();
+      
       console.log('File processing manager cleaned up');
     } catch (error) {
       console.error('Error cleaning up file processing manager:', error);

@@ -479,19 +479,3 @@ module.exports = {
   logFileProcessingError,
   getFileRecordByPath
 };
-
-module.exports = {
-  initializeDatabase,
-  addFileToDatabase,
-  updateFileHashAndMetadata,
-  addFileToProcessingQueue,
-  getPendingFiles,
-  updateProcessingStatus,
-  
-  // New functions for FileProcessingManager
-  saveFileProcessingRecord,
-  getFileProcessingRecord,
-  updateFileProcessingRecord,
-  logFileProcessingError,
-  getFileRecordByPath
-};
