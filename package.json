@@ -7,7 +7,8 @@
     "start": "npx electron .",
     "dev": "RECREATE_DB=1 NODE_ENV=development npx electron .",
     "build": "npx electron-builder",
-    "build:css": "echo \"Skipping CSS build for now\"",
+    "build:css": "node scripts/build-css.js",
+    "dev:css": "node scripts/build-css.js --watch",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [
@@ -26,8 +27,9 @@
     "autoprefixer": "^10.4.21",
     "electron": "^31.0.0",
     "electron-builder": "^24.0.0",
+    "jsdom": "^27.0.0",
     "postcss": "^8.5.6",
-    "tailwindcss": "^4.1.13"
+    "tailwindcss": "^3.4.13"
   },
   "dependencies": {
     "chokidar": "^4.0.3",

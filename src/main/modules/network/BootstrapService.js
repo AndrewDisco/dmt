@@ -23,7 +23,7 @@ async function fetchBootstrapInfo(currentVersion) {
     models: {
       // Use dummy scheme to simulate downloads during development
       llm: 'dummy://models/llm/LFM2-350M-UD-Q2_K_XL.gguf',
-      vlm: 'dummy://models/vlm/example-vlm-model.bin'
+      vlm: 'dummy://models/vlm/LFM2-VL-450M.Q2_K.gguf'
     },
     modelChecksums: {
       // Not used for dummy scheme; present for shape

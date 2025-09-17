@@ -1,239 +1,324 @@
 // Wait for the DOM to be fully loaded
 document.addEventListener('DOMContentLoaded', () => {
   const { createApp } = Vue;
-  
-  // FileExplorer component
+
   const FileExplorer = {
     template: `
-      <div class="file-explorer flex flex-col h-full">
-        <!-- Mac-like file explorer -->
-        <div class="flex flex-1 border border-gray-300 rounded-lg overflow-hidden">
-          <!-- Sidebar with folder tree -->
-          <div class="w-64 bg-gray-50 border-r border-gray-300 overflow-y-auto">
-            <div class="p-2 font-semibold text-gray-700 border-b border-gray-200 flex justify-between items-center">
-              <span>Folders</span>
-              <button 
+      <section class="flex h-full flex-col gap-6">
+        <header class="flex flex-col gap-1 border-b border-slate-200 pb-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-lg font-semibold text-slate-900">Library</h3>
+              <p class="text-sm text-slate-500">Manage watched folders and drill into processed files.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button
                 @click="selectFolder"
-                class="bg-blue-600 hover:bg-blue-700 text-white text-xs py-1 px-2 rounded"
+                type="button"
+                class="inline-flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow hover:bg-slate-800"
               >
-                Add
+                <span class="text-base">＋</span>
+                Add folder
+              </button>
+              <button
+                v-if="currentPath"
+                @click="refreshCurrentFolder"
+                type="button"
+                class="inline-flex items-center gap-2 rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 transition hover:border-slate-400 hover:text-slate-900"
+              >
+                Refresh
               </button>
             </div>
-            <div class="p-2">
-              <div v-for="folder in folders" :key="folder" class="mb-1">
-                <div 
-                  @click="navigateToFolder(folder)" 
-                  class="flex items-center p-2 rounded cursor-pointer hover:bg-gray-200"
-                  :class="{ 'bg-blue-100': currentPath === folder }"
+          </div>
+        </header>
+
+        <div class="grid flex-1 gap-4 lg:grid-cols-[18rem,1fr]">
+          <aside class="flex min-h-0 flex-col rounded-2xl border border-slate-200 bg-white/60 p-3">
+            <div class="flex items-center justify-between px-1 text-xs uppercase tracking-wide text-slate-500">
+              <span>Watched folders</span>
+              <span class="font-semibold text-slate-400">{{ folders.length }}</span>
+            </div>
+            <div class="mt-3 flex-1 space-y-2 overflow-y-auto pr-1">
+              <div v-if="!folders.length" class="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center text-sm text-slate-500">
+                No folders yet. Add your first source to begin.
+              </div>
+
+              <div
+                v-for="folder in folders"
+                :key="folder"
+                class="group rounded-2xl border border-transparent bg-white/70 transition hover:border-slate-200"
+              >
+                <div
+                  role="button"
+                  tabindex="0"
+                  class="flex w-full items-center gap-3 rounded-2xl px-3 py-2 text-left focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                  :class="{ 'border-slate-900/20 bg-slate-900/5': currentPath === folder }"
+                  @click="navigateToFolder(folder)"
+                  @keydown.enter.prevent="navigateToFolder(folder)"
+                  @keydown.space.prevent="navigateToFolder(folder)"
                 >
-                  <span class="mr-2">📁</span>
-                  <span class="truncate">{{ getFolderName(folder) }}</span>
-                </div>
-                
-                <!-- Subfolders -->
-                <div v-if="expandedFolders.includes(folder)" class="ml-4">
-                  <div 
-                    v-for="subfolder in getSubfolders(folder)" 
-                    :key="subfolder.path"
-                    @click="navigateToFolder(subfolder.path)" 
-                    class="flex items-center p-2 rounded cursor-pointer hover:bg-gray-200"
-                    :class="{ 'bg-blue-100': currentPath === subfolder.path }"
-                  >
-                    <span class="mr-2">📁</span>
-                    <span class="truncate">{{ subfolder.name }}</span>
+                  <span class="text-lg">📁</span>
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate text-sm font-medium text-slate-800">{{ getFolderName(folder) }}</div>
+                    <div class="truncate text-xs text-slate-500">{{ folder }}</div>
                   </div>
+                  <button
+                    type="button"
+                    class="text-xs font-medium text-slate-400 transition hover:text-rose-600"
+                    @click.stop="removeFolder(folder)"
+                  >
+                    Remove
+                  </button>
+                </div>
+                <div v-if="getSubfolders(folder).length" class="ml-8 pb-3">
+                  <button
+                    v-for="subfolder in getSubfolders(folder)"
+                    :key="subfolder.path"
+                    type="button"
+                    class="block w-full truncate py-1 text-left text-xs text-slate-500 transition hover:text-slate-900"
+                    @click="navigateToFolder(subfolder.path)"
+                  >
+                    ↳ {{ subfolder.name }}
+                  </button>
                 </div>
               </div>
             </div>
-          </div>
-          
-          <!-- Main content area -->
-          <div class="flex-1 flex flex-col">
-            <!-- Navigation bar -->
-            <div class="p-2 border-b border-gray-300 flex items-center">
-              <button 
-                @click="goUp" 
-                :disabled="isAtRoot"
-                class="p-1 rounded hover:bg-gray-200 disabled:opacity-50"
-              >
-                ⬆️ Up
-              </button>
-              <div class="ml-2 text-sm text-gray-600 truncate">{{ currentPath }}</div>
-            </div>
-            
-            <!-- File list -->
-            <div class="flex-1 overflow-y-auto">
-              <div class="grid grid-cols-1">
-                <!-- Loading skeletons -->
-                <div v-if="isLoadingFolder" class="p-2 space-y-2">
-                  <div v-for="n in 5" :key="n" class="h-6 bg-gray-200 rounded animate-pulse"></div>
-                </div>
-                <!-- Parent directory link -->
-                <div 
-                  v-if="!isAtRoot" 
-                  @click="goUp" 
-                  class="flex items-center p-2 hover:bg-gray-100 cursor-pointer border-b border-gray-100"
+          </aside>
+
+          <section class="flex min-h-0 flex-col rounded-2xl border border-slate-200 bg-white/70">
+            <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+              <div class="min-w-0">
+                <p class="text-xs uppercase tracking-wide text-slate-500">Active path</p>
+                <p class="truncate text-sm font-medium text-slate-800" :title="currentPath || 'Select a folder to explore'">
+                  {{ currentPath || 'Select a folder from the left to explore files' }}
+                </p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  @click="goUp"
+                  :disabled="isAtRoot"
+                  class="inline-flex items-center gap-2 rounded-full border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 transition hover:border-slate-400 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  <span class="mr-2">📁</span>
-                  <span class="text-blue-600">..</span>
+                  <span class="text-base">↑</span>
+                  Up
+                </button>
+              </div>
+            </header>
+
+            <div class="relative flex-1 overflow-y-auto">
+              <div v-if="isLoadingFolder" class="space-y-3 p-4">
+                <div v-for="n in 8" :key="n" class="skeleton h-10"></div>
+              </div>
+
+              <div v-else class="divide-y divide-slate-100">
+                <button
+                  v-if="!isAtRoot && currentPath"
+                  type="button"
+                  @click="goUp"
+                  class="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-100"
+                >
+                  <span class="text-lg">↶</span>
+                  Back to parent
+                </button>
+
+                <div v-if="!currentItems.length" class="p-8 text-center text-sm text-slate-500">
+                  Choose a folder to load its files or use the buttons above to add one.
                 </div>
-                
-                <!-- Files and folders -->
-                <div 
-                  v-for="item in currentItems" 
+
+                <article
+                  v-for="item in currentItems"
                   :key="item.path"
-                  class="flex items-center justify-between p-2 hover:bg-gray-100 cursor-pointer border-b border-gray-100"
+                  class="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-slate-50"
                 >
-                  <div 
+                  <div
+                    class="flex min-w-0 items-center gap-3"
                     @click="item.type === 'folder' ? navigateToFolder(item.path) : null"
-                    class="flex items-center flex-1"
                   >
-                    <span class="mr-2">{{ item.type === 'folder' ? '📁' : '📄' }}</span>
-                    <span class="truncate max-w-xs">{{ item.name }}</span>
-                    <span v-if="item.type === 'file'" class="text-xs text-gray-500 ml-2">
-                      {{ formatFileSize(item.size) }}
-                    </span>
+                    <span class="text-xl">{{ item.type === 'folder' ? '📁' : '📄' }}</span>
+                    <div class="min-w-0">
+                      <p class="truncate text-sm font-medium text-slate-800">{{ item.name }}</p>
+                      <p v-if="item.type === 'file'" class="text-xs text-slate-500">{{ formatFileSize(item.size) }}</p>
+                    </div>
                   </div>
-                  <div class="flex space-x-1">
-                    <button 
+
+                  <div class="flex items-center gap-2">
+                    <button
                       v-if="item.type === 'file'"
+                      type="button"
                       @click.stop="showFileMetadata(item.path)"
-                      class="text-xs bg-gray-500 hover:bg-gray-600 text-white px-2 py-1 rounded"
+                      class="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-400 hover:text-slate-900"
                     >
                       Info
                     </button>
-                    <button 
+                    <button
                       v-if="item.type === 'file' && isDocumentOrImage(item.name)"
+                      type="button"
                       @click.stop="openAnnotationModal(item.path)"
-                      class="text-xs bg-yellow-500 hover:bg-yellow-600 text-white px-2 py-1 rounded"
+                      class="inline-flex items-center gap-1 rounded-full bg-amber-500 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-amber-600"
                     >
                       Annotate
                     </button>
                   </div>
-                </div>
+                </article>
               </div>
             </div>
-          </div>
+          </section>
         </div>
-        
-        <!-- Annotation Modal -->
-        <div v-if="showAnnotationModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div class="bg-white rounded-lg p-6 w-96">
-            <h3 class="text-lg font-semibold mb-4">Add Annotation</h3>
-            <p class="text-sm text-gray-600 mb-2">File/Folder: {{ currentAnnotationPath }}</p>
-            <textarea 
-              v-model="annotationText" 
-              class="w-full h-32 p-2 border border-gray-300 rounded mb-4" 
+
+        <div
+          v-if="showAnnotationModal"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm"
+        >
+          <div class="w-full max-w-xl rounded-3xl bg-white p-6 shadow-xl">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h3 class="text-lg font-semibold text-slate-900">Add annotation</h3>
+                <p class="text-sm text-slate-500">{{ currentAnnotationPath }}</p>
+              </div>
+              <button type="button" class="text-slate-400 hover:text-slate-600" @click="closeAnnotationModal">✕</button>
+            </div>
+            <textarea
+              v-model="annotationText"
+              class="mt-4 h-32 w-full rounded-2xl border border-slate-300 bg-white/70 p-3 text-sm text-slate-700 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
               placeholder="Enter your annotation here..."
             ></textarea>
-            <div class="flex justify-end space-x-2">
-              <button 
-                @click="closeAnnotationModal" 
-                class="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded"
+            <div class="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                class="rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:border-slate-400 hover:text-slate-900"
+                @click="closeAnnotationModal"
               >
                 Cancel
               </button>
-              <button 
-                @click="saveAnnotation" 
-                class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+              <button
+                type="button"
+                class="rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow hover:bg-slate-800"
+                @click="saveAnnotation"
               >
-                Save
+                Save annotation
               </button>
             </div>
           </div>
         </div>
-        
-        <!-- File Metadata Modal -->
-        <div v-if="showFileMetadataModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div class="bg-white rounded-lg p-6 w-96 max-w-md">
-            <h3 class="text-lg font-semibold mb-4">File Metadata</h3>
-            <div v-if="currentFileMetadata">
-              <div class="mb-3">
-                <label class="text-sm font-medium text-gray-700">Name:</label>
-                <p class="text-sm text-gray-900 truncate">{{ currentFileMetadata.name }}</p>
+
+        <div
+          v-if="showFileMetadataModal"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm"
+        >
+          <div class="w-full max-w-xl rounded-3xl bg-white p-6 shadow-xl">
+            <div class="flex items-start justify-between gap-3">
+              <h3 class="text-lg font-semibold text-slate-900">File metadata</h3>
+              <button type="button" class="text-slate-400 hover:text-slate-600" @click="closeFileMetadataModal">✕</button>
+            </div>
+            <div v-if="currentFileMetadata" class="mt-4 grid gap-3 text-sm text-slate-600">
+              <div>
+                <p class="text-xs uppercase text-slate-400">Name</p>
+                <p class="truncate font-medium text-slate-800">{{ currentFileMetadata.name }}</p>
               </div>
-              <div class="mb-3">
-                <label class="text-sm font-medium text-gray-700">Path:</label>
-                <p class="text-sm text-gray-900 truncate">{{ currentFileMetadata.path }}</p>
+              <div>
+                <p class="text-xs uppercase text-slate-400">Path</p>
+                <p class="truncate font-medium text-slate-800">{{ currentFileMetadata.path }}</p>
               </div>
-              <div class="mb-3">
-                <label class="text-sm font-medium text-gray-700">Size:</label>
-                <p class="text-sm text-gray-900">{{ formatFileSize(currentFileMetadata.size) }}</p>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <p class="text-xs uppercase text-slate-400">Size</p>
+                  <p class="font-medium text-slate-800">{{ formatFileSize(currentFileMetadata.size) }}</p>
+                </div>
+                <div>
+                  <p class="text-xs uppercase text-slate-400">Type</p>
+                  <p class="font-medium text-slate-800">{{ currentFileMetadata.fileType }}</p>
+                </div>
               </div>
-              <div class="mb-3">
-                <label class="text-sm font-medium text-gray-700">Created:</label>
-                <p class="text-sm text-gray-900">{{ formatDate(currentFileMetadata.created) }}</p>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <p class="text-xs uppercase text-slate-400">Created</p>
+                  <p class="font-medium text-slate-800">{{ formatDate(currentFileMetadata.created) }}</p>
+                </div>
+                <div>
+                  <p class="text-xs uppercase text-slate-400">Modified</p>
+                  <p class="font-medium text-slate-800">{{ formatDate(currentFileMetadata.modified) }}</p>
+                </div>
               </div>
-              <div class="mb-3">
-                <label class="text-sm font-medium text-gray-700">Modified:</label>
-                <p class="text-sm text-gray-900">{{ formatDate(currentFileMetadata.modified) }}</p>
+              <div>
+                <p class="text-xs uppercase text-slate-400">Processing status</p>
+                <span
+                  class="badge"
+                  :class="{
+                    'badge--success': currentFileMetadata.processingStatus === 'completed',
+                    'badge--warning': currentFileMetadata.processingStatus === 'processing',
+                    'badge--danger': currentFileMetadata.processingStatus === 'failed'
+                  }"
+                >
+                  {{ currentFileMetadata.processingStatus }}
+                </span>
               </div>
-              <div class="mb-3">
-                <label class="text-sm font-medium text-gray-700">Processing Status:</label>
-                <p class="text-sm text-gray-900">
-                  <span :class="{
-                    'text-green-600': currentFileMetadata.processingStatus === 'completed',
-                    'text-yellow-600': currentFileMetadata.processingStatus === 'processing',
-                    'text-red-600': currentFileMetadata.processingStatus === 'failed',
-                    'text-gray-600': currentFileMetadata.processingStatus === 'pending'
-                  }">
-                    {{ currentFileMetadata.processingStatus }}
-                  </span>
-                </p>
+              <div v-if="currentFileMetadata.qualityScore">
+                <p class="text-xs uppercase text-slate-400">Quality score</p>
+                <p class="font-medium text-slate-800">{{ (currentFileMetadata.qualityScore * 100).toFixed(2) }}%</p>
               </div>
-              <div class="mb-3" v-if="currentFileMetadata.qualityScore">
-                <label class="text-sm font-medium text-gray-700">Quality Score:</label>
-                <p class="text-sm text-gray-900">{{ (currentFileMetadata.qualityScore * 100).toFixed(2) }}%</p>
-              </div>
-              <div class="mb-3">
-                <label class="text-sm font-medium text-gray-700">File Type:</label>
-                <p class="text-sm text-gray-900">{{ currentFileMetadata.fileType }}</p>
-              </div>
-              <div class="mb-3" v-if="currentFileMetadata.annotations">
-                <label class="text-sm font-medium text-gray-700">Annotations:</label>
-                <p class="text-sm text-gray-900">{{ currentFileMetadata.annotations }}</p>
+              <div v-if="currentFileMetadata.annotations">
+                <p class="text-xs uppercase text-slate-400">Annotations</p>
+                <p class="text-slate-700">{{ currentFileMetadata.annotations }}</p>
               </div>
             </div>
-            <div class="flex justify-end">
-              <button 
-                @click="closeFileMetadataModal" 
-                class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+            <div class="mt-6 flex justify-end">
+              <button
+                type="button"
+                class="rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow hover:bg-slate-800"
+                @click="closeFileMetadataModal"
               >
                 Close
               </button>
             </div>
           </div>
         </div>
-      </div>
+      </section>
     `,
+    emits: ['folders-updated'],
     data() {
       return {
         folders: [],
-        expandedFolders: [],
         folderContents: {},
+        currentPath: '',
+        currentItems: [],
         showAnnotationModal: false,
         currentAnnotationPath: '',
         annotationText: '',
-        currentPath: '',
-        currentItems: [],
         showFileMetadataModal: false,
         currentFileMetadata: null,
         isLoadingFolder: false
+      };
+    },
+    computed: {
+      isAtRoot() {
+        return this.currentPath === '';
       }
     },
     async mounted() {
-      // Load initial config
       const config = await window.electronAPI.loadConfig();
       this.folders = config.selectedFolders || [];
+      this.ensureInitialSelection();
     },
     methods: {
+      notifyFoldersUpdated() {
+        this.$emit('folders-updated', [...this.folders]);
+      },
+      ensureInitialSelection() {
+        if (!this.currentPath && this.folders.length > 0) {
+          const firstFolder = this.folders[0];
+          this.currentPath = firstFolder;
+          this.loadFolderContents(firstFolder);
+        }
+        this.notifyFoldersUpdated();
+      },
       async selectFolder() {
         try {
           const result = await window.electronAPI.selectFolder();
           if (result.success) {
-            // Reload config to get updated folder list
             const config = await window.electronAPI.loadConfig();
             this.folders = config.selectedFolders || [];
+            this.ensureInitialSelection();
           }
         } catch (error) {
           console.error('Error selecting folder:', error);
@@ -248,6 +333,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (this.currentPath === folderPath) {
               this.currentPath = '';
               this.currentItems = [];
+              this.ensureInitialSelection();
+            } else {
+              this.notifyFoldersUpdated();
             }
           } else if (result && result.error) {
             console.error('Failed to remove folder:', result.error);
@@ -265,30 +353,26 @@ document.addEventListener('DOMContentLoaded', () => {
       },
       goUp() {
         if (this.isAtRoot) return;
-        
-        // Get parent directory
         const pathParts = this.currentPath.split('/');
         pathParts.pop();
         const parentPath = pathParts.join('/');
-        
-        // If we're going above the root folders, go to the root
         if (!this.folders.some(folder => parentPath.startsWith(folder))) {
           this.currentPath = '';
           this.currentItems = [];
           return;
         }
-        
         this.currentPath = parentPath;
         this.loadFolderContents(parentPath);
       },
       async loadFolderContents(folderPath) {
+        if (!folderPath) return;
         try {
           this.isLoadingFolder = true;
           const result = await window.electronAPI.getFolderContents(folderPath);
           if (result.success) {
             this.currentItems = result.contents;
-            // Store in folderContents for sidebar
             this.folderContents[folderPath] = result.contents;
+            this.notifyFoldersUpdated();
           } else {
             console.error('Error loading folder contents:', result.error);
             this.currentItems = [];
@@ -298,6 +382,11 @@ document.addEventListener('DOMContentLoaded', () => {
           this.currentItems = [];
         } finally {
           this.isLoadingFolder = false;
+        }
+      },
+      refreshCurrentFolder() {
+        if (this.currentPath) {
+          this.loadFolderContents(this.currentPath);
         }
       },
       getSubfolders(folderPath) {
@@ -323,19 +412,16 @@ document.addEventListener('DOMContentLoaded', () => {
       async setAnnotation(filePath, annotation) {
         try {
           const result = await window.electronAPI.setAnnotation(filePath, annotation);
-          if (result.success) {
-            console.log('Annotation saved successfully');
-          } else {
+          if (!result.success) {
             console.error('Error setting annotation:', result.error);
           }
         } catch (error) {
           console.error('Error setting annotation:', error);
         }
       },
-      openAnnotationModal(filePath) {
+      async openAnnotationModal(filePath) {
         this.currentAnnotationPath = filePath;
-        // In a real implementation, we would load the existing annotation
-        this.annotationText = '';
+        this.annotationText = await this.getAnnotation(filePath);
         this.showAnnotationModal = true;
       },
       closeAnnotationModal() {
@@ -369,7 +455,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const k = 1024;
         const sizes = ['Bytes', 'KB', 'MB', 'GB'];
         const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
       },
       formatDate(dateString) {
         const date = new Date(dateString);
@@ -378,145 +464,296 @@ document.addEventListener('DOMContentLoaded', () => {
       isDocumentOrImage(fileName) {
         const documentExtensions = ['.txt', '.md', '.csv', '.json', '.xml', '.html', '.htm', '.css', '.js', '.ts', '.py', '.java', '.c', '.cpp', '.h', '.hpp', '.cs', '.php', '.rb', '.go', '.rs', '.swift', '.kt', '.scala', '.pl', '.sh', '.bat', '.ps1', '.sql', '.yaml', '.yml', '.tex', '.rtf', '.doc', '.docx', '.pdf', '.odt', '.ott', '.ods', '.ots', '.odp', '.otp'];
         const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.tif', '.svg', '.webp', '.ico', '.psd', '.ai', '.eps', '.raw', '.cr2', '.nef', '.orf', '.sr2'];
-        
         const ext = fileName.toLowerCase().substring(fileName.lastIndexOf('.'));
         return documentExtensions.includes(ext) || imageExtensions.includes(ext);
       }
-    },
-    computed: {
-      isAtRoot() {
-        return this.currentPath === '';
-      }
     }
   };
-  
+
   const App = {
+    components: {
+      'file-explorer': FileExplorer
+    },
     template: `
-      <div id="app" class="min-h-screen bg-gray-100">
-        <!-- Toast -->
-        <div v-if="toastMessage" class="fixed top-4 right-4 bg-black text-white px-4 py-2 rounded shadow-lg z-50">
-          {{ toastMessage }}
-        </div>
-        <div class="container mx-auto px-4 py-6">
-          <!-- Update Banner -->
-          <div v-if="updateInfo || updateReady" class="mb-4 p-4 rounded border border-yellow-300 bg-yellow-50 flex items-center justify-between">
-            <div>
-              <div class="font-semibold text-yellow-800">Update available</div>
-              <div class="text-sm text-yellow-700" v-if="updateInfo">Latest: {{ updateInfo.latestVersion }}</div>
-              <div class="text-sm text-yellow-700" v-if="updateReady">Update downloaded and ready to install.</div>
-            </div>
-            <div>
-              <button v-if="!updateReady" @click="checkForUpdates" class="text-sm bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1 rounded">Download</button>
-              <button v-else @click="installUpdate" class="text-sm bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded">Install Update</button>
-            </div>
-          </div>
-          <!-- Data Boxes -->
-          <div class="grid grid-cols-1 md:grid-cols-5 gap-6 mb-6">
-            <div class="bg-white rounded-lg shadow-md p-6">
-              <div class="text-sm text-gray-600 mb-1">Files Processed</div>
-              <div class="text-3xl font-bold text-green-600">{{ filesProcessed }}</div>
-            </div>
-            <div class="bg-white rounded-lg shadow-md p-6">
-              <div class="text-sm text-gray-600 mb-1">In Queue</div>
-              <div class="text-3xl font-bold text-yellow-600">{{ filesInQueue }}</div>
-            </div>
-            <div class="bg-white rounded-lg shadow-md p-6">
-              <div class="text-sm text-gray-600 mb-1">Estimated Value</div>
-              <div class="text-3xl font-bold text-blue-600">\${{ estimatedValue }}</div>
-            </div>
-            <div class="bg-white rounded-lg shadow-md p-6">
-              <div class="text-sm text-gray-600 mb-1">CPU Usage</div>
-              <div v-if="gotMetrics" class="text-3xl font-bold text-purple-600">{{ cpuUsage }}%</div>
-              <div v-else class="h-8 bg-gray-200 rounded animate-pulse"></div>
-            </div>
-            <div class="bg-white rounded-lg shadow-md p-6">
-              <div class="text-sm text-gray-600 mb-1">Memory</div>
-              <div v-if="gotMetrics" class="text-3xl font-bold text-indigo-600">{{ memoryUsage }}GB</div>
-              <div v-else class="h-8 bg-gray-200 rounded animate-pulse"></div>
-            </div>
-          </div>
-          
-          <!-- Advanced Link -->
-          <div class="mb-4">
-            <button 
-              @click="showAdvanced = !showAdvanced"
-              class="text-blue-600 hover:text-blue-800 text-sm font-medium"
-            >
-              {{ showAdvanced ? 'Hide Advanced' : 'Show Advanced' }} ▼
-            </button>
-            <button 
-              @click="checkForUpdates"
-              class="ml-4 text-sm bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded"
-            >
-              Check for updates
-            </button>
-            <span class="ml-2 text-xs text-gray-600" v-if="appVersion">v{{ appVersion }}</span>
-            <span class="ml-2 text-xs" :class="llmReady ? 'text-green-600' : 'text-gray-500'">
-              LLM: {{ llmReady ? 'ready' : 'not ready' }}
-            </span>
-          </div>
-          
-          <!-- Advanced Section (Processing Logs + Settings) -->
-          <div v-if="showAdvanced" class="bg-white rounded-lg shadow-md p-6 mb-6">
-            <h2 class="text-xl font-semibold mb-4">Processing Logs</h2>
-            <div class="border border-gray-300 rounded-lg p-4 h-64 overflow-y-auto font-mono text-sm">
-              <div v-for="log in logs" :key="log.id" class="mb-1">
-                <span class="text-gray-500">[{{ log.time }}]</span>
-                <span :class="{
-                  'text-green-600': log.type === 'success',
-                  'text-yellow-600': log.type === 'warning',
-                  'text-red-600': log.type === 'error',
-                  'text-blue-600': log.type === 'info'
-                }"> {{ log.message }}</span>
+      <div class="app-shell">
+        <aside class="app-sidebar hidden lg:flex lg:flex-col gap-6">
+          <div class="s-card p-6 space-y-5">
+            <div class="flex items-center gap-4">
+              <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-lg font-semibold text-white">D</div>
+              <div>
+                <p class="text-xs uppercase tracking-wide text-slate-500">Data Management Tool</p>
+                <h1 class="text-2xl font-semibold text-slate-900">Quality workspace</h1>
               </div>
             </div>
-            <div class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div class="p-4 border rounded">
-                <div class="font-medium mb-2">Processing Settings</div>
-                <label class="flex items-center space-x-2 mb-2">
-                  <input type="checkbox" v-model="respectIdle" @change="applySettings" />
-                  <span>Run only when idle</span>
-                </label>
-                <label class="block text-sm text-gray-600">Concurrency: {{ maxConcurrent }}</label>
-                <input type="range" min="1" max="6" v-model.number="maxConcurrent" @change="applySettings" class="w-full"/>
-                <div class="mt-2">
-                  <button v-if="!paused" @click="pauseProcessing" class="text-xs bg-gray-700 hover:bg-gray-800 text-white px-3 py-1 rounded">Pause</button>
-                  <button v-else @click="resumeProcessing" class="text-xs bg-green-700 hover:bg-green-800 text-white px-3 py-1 rounded">Resume</button>
+            <p class="text-sm text-slate-600">
+              Monitor ingestion, AI-powered scoring, and metadata across your local documents library.
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <span v-if="appVersion" class="chip">v{{ appVersion }}</span>
+              <span :class="['chip', llmReady ? 'bg-emerald-50 text-emerald-600' : '']">LLM · {{ llmReady ? 'Ready' : 'Idle' }}</span>
+              <span :class="['chip', vlmReady ? 'bg-emerald-50 text-emerald-600' : '']">VLM · {{ vlmReady ? 'Ready' : 'Idle' }}</span>
+            </div>
+          </div>
+
+          <div class="s-card p-6 space-y-5">
+            <div>
+              <h2 class="section-title">Quick actions</h2>
+              <p class="section-subtitle">Manage runtime behaviour and updates.</p>
+            </div>
+            <div class="grid gap-3">
+              <button type="button" class="nav-pill" @click="checkForUpdates">
+                <span>Check for updates</span>
+                <span v-if="updateInfo" class="badge">Latest: {{ updateInfo.latestVersion }}</span>
+              </button>
+              <button type="button" class="nav-pill" :class="{ 'nav-pill--active': paused }" @click="toggleProcessing">
+                <span>{{ paused ? 'Resume processing' : 'Pause processing' }}</span>
+              </button>
+            </div>
+            <div class="border-t border-slate-200/80 pt-4 space-y-3 text-sm text-slate-600">
+              <label class="flex items-center gap-2">
+                <input type="checkbox" class="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900" v-model="respectIdle" @change="applySettings" />
+                Run only when idle
+              </label>
+              <div>
+                <div class="flex items-center justify-between text-xs text-slate-500">
+                  <span>Concurrency</span>
+                  <span class="font-semibold text-slate-700">{{ maxConcurrent }}</span>
                 </div>
-                <label class="flex items-center space-x-2 mt-3">
-                  <input type="checkbox" v-model="autoUpdateEnabled" @change="applySettings" />
-                  <span>Auto update</span>
-                </label>
+                <input type="range" min="1" max="6" class="mt-2 w-full accent-slate-900" v-model.number="maxConcurrent" @change="applySettings" />
               </div>
-              <div class="p-4 border rounded md:col-span-2">
-                <div class="font-medium mb-2">Model Downloads</div>
-                <div v-for="(m, key) in modelProgress" :key="key" class="mb-3">
-                  <div class="text-sm mb-1">{{ key.toUpperCase() }} <span class="text-xs text-gray-500" v-if="m.percent !== undefined">{{ m.percent }}%</span></div>
-                  <div class="w-full bg-gray-200 rounded h-2">
-                    <div class="bg-blue-600 h-2 rounded" :style="{ width: (m.percent || 0) + '%' }"></div>
+            </div>
+          </div>
+
+          <div class="s-card p-6 space-y-5">
+            <div>
+              <h2 class="section-title">Snapshot</h2>
+              <p class="section-subtitle">Current throughput and totals.</p>
+            </div>
+            <div class="space-y-4 text-sm">
+              <div class="flex items-center justify-between">
+                <span class="metric-pill">Files processed</span>
+                <span class="text-xl font-semibold text-emerald-600">{{ filesProcessed }}</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="metric-pill">In queue</span>
+                <span class="text-xl font-semibold text-amber-600">{{ filesInQueue }}</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="metric-pill">Estimated value</span>
+                <span class="text-xl font-semibold text-slate-900">$ {{ estimatedValue }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="s-card p-6 space-y-5">
+            <div class="flex items-center justify-between">
+              <div>
+                <h2 class="section-title">System health</h2>
+                <p class="section-subtitle">Live metrics from the orchestrator.</p>
+              </div>
+              <span class="chip">{{ queueState }}</span>
+            </div>
+            <div class="space-y-4 text-sm">
+              <div>
+                <p class="text-xs uppercase text-slate-400">CPU</p>
+                <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div class="h-full bg-violet-500 transition-all" :style="{ width: gotMetrics ? cpuUsage + '%' : '20%' }"></div>
+                </div>
+                <p class="mt-1 text-sm text-slate-600">{{ gotMetrics ? cpuUsage + '%' : 'Waiting for metrics...' }}</p>
+              </div>
+              <div>
+                <p class="text-xs uppercase text-slate-400">Memory</p>
+                <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div class="h-full bg-sky-500 transition-all" :style="{ width: memoryPercent }"></div>
+                </div>
+                <p class="mt-1 text-sm text-slate-600">{{ memoryUsage }}</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="s-card p-6 space-y-5">
+            <div class="flex items-center justify-between">
+              <div>
+                <h2 class="section-title">Processing queue</h2>
+                <p class="section-subtitle">Fine tune automation and throughput.</p>
+              </div>
+              <button
+                type="button"
+                class="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-slate-400 hover:text-slate-900"
+                @click="toggleProcessing"
+              >
+                {{ paused ? 'Resume' : 'Pause' }}
+              </button>
+            </div>
+            <div class="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-sm text-slate-600">
+              Concurrency: <span class="font-semibold text-slate-800">{{ maxConcurrent }}</span> workers.<br />
+              Idle mode is <span class="font-semibold" :class="respectIdle ? 'text-emerald-600' : 'text-amber-600'">{{ respectIdle ? 'enabled' : 'off' }}</span>.
+            </div>
+          </div>
+
+          <div class="s-card p-6 space-y-5">
+            <div>
+              <h2 class="section-title">Model status</h2>
+              <p class="section-subtitle">Track local model availability.</p>
+            </div>
+            <div class="space-y-4 text-sm">
+              <div class="flex items-center justify-between">
+                <span class="font-medium text-slate-700">LLM</span>
+                <span :class="['badge', modelStatus.llm?.present ? 'badge--success' : '']">{{ modelStatus.llm?.present ? 'Available' : 'Missing' }}</span>
+              </div>
+              <div v-if="modelProgress.llm" class="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                <div class="h-full bg-slate-900 transition-all" :style="{ width: (modelProgress.llm.percent || 0) + '%' }"></div>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="font-medium text-slate-700">VLM</span>
+                <span :class="['badge', modelStatus.vlm?.present ? 'badge--success' : '']">{{ modelStatus.vlm?.present ? 'Available' : 'Missing' }}</span>
+              </div>
+              <div v-if="modelProgress.vlm" class="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                <div class="h-full bg-slate-900 transition-all" :style="{ width: (modelProgress.vlm.percent || 0) + '%' }"></div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <main class="app-main">
+          <div class="space-y-6">
+            <div class="s-card p-4">
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  class="tab-button"
+                  :class="{ 'tab-button--active': activeTab === 'overview' }"
+                  @click="setActiveTab('overview')"
+                >
+                  Overview
+                </button>
+                <button
+                  type="button"
+                  class="tab-button"
+                  :class="{ 'tab-button--active': activeTab === 'settings' }"
+                  @click="setActiveTab('settings')"
+                >
+                  Settings
+                </button>
+              </div>
+            </div>
+
+            <div v-if="activeTab === 'overview'" class="space-y-6">
+              <div class="s-card p-0">
+                <file-explorer @folders-updated="handleFoldersUpdated" />
+              </div>
+
+              <section class="s-card p-6 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 class="section-title">Activity feed</h3>
+                    <p class="section-subtitle">Latest events from the orchestrator.</p>
+                  </div>
+                  <button
+                    type="button"
+                    class="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-slate-400 hover:text-slate-900"
+                    @click="logs = []"
+                  >
+                    Clear log
+                  </button>
+                </div>
+                <div class="max-h-80 overflow-y-auto space-y-3 pr-2">
+                  <div v-if="!logs.length" class="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-sm text-slate-500">
+                    Everything is quiet for now. New activity will appear here.
+                  </div>
+                  <article
+                    v-for="log in logs"
+                    :key="log.id"
+                    class="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white/80 px-4 py-3"
+                  >
+                    <span class="mt-1.5 h-2.5 w-2.5 flex-shrink-0 rounded-full" :class="logAccent(log.type)"></span>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center justify-between text-xs text-slate-500">
+                        <span>{{ log.time }}</span>
+                        <span :class="logTone(log.type)">{{ log.type }}</span>
+                      </div>
+                      <p class="mt-1 text-sm text-slate-700">{{ log.message }}</p>
+                    </div>
+                  </article>
+                </div>
+              </section>
+            </div>
+
+            <div v-else class="space-y-6">
+              <section class="s-card p-6 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 class="section-title">Application settings</h3>
+                    <p class="section-subtitle">Review runtime configuration and update status.</p>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button
+                      type="button"
+                      class="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-slate-400 hover:text-slate-900"
+                      @click="checkForUpdates"
+                    >
+                      Check for updates
+                    </button>
+                    <button
+                      v-if="updateReady"
+                      type="button"
+                      class="rounded-full bg-emerald-500 px-3 py-1.5 text-xs font-medium text-white shadow hover:bg-emerald-600"
+                      @click="installUpdate"
+                    >
+                      Install update
+                    </button>
                   </div>
                 </div>
-                <div v-if="Object.keys(modelStatus).length" class="text-xs text-gray-600">
-                  <div v-for="(s, key) in modelStatus" :key="key">{{ key.toUpperCase() }}: {{ s.present ? 'present' : 'missing' }}</div>
+
+                <div class="grid gap-6 lg:grid-cols-2">
+                  <div class="rounded-2xl border border-slate-200 bg-white/70 p-4 space-y-3">
+                    <h4 class="text-sm font-semibold text-slate-700">Version</h4>
+                    <p class="text-sm text-slate-600">Current version: <span class="font-semibold text-slate-900">{{ appVersion || 'Unknown' }}</span></p>
+                    <p v-if="updateInfo" class="text-sm text-slate-600">Latest available: <span class="font-semibold text-slate-900">{{ updateInfo.latestVersion }}</span></p>
+                    <p v-if="updateReady" class="text-sm text-emerald-600">Update downloaded and ready to install.</p>
+                    <p v-else-if="!updateInfo" class="text-sm text-slate-500">You are on the latest known version.</p>
+                  </div>
+
+                  <div class="rounded-2xl border border-slate-200 bg-white/70 p-4 space-y-3">
+                    <h4 class="text-sm font-semibold text-slate-700">Processing configuration</h4>
+                    <ul class="space-y-2 text-sm text-slate-600">
+                      <li>Concurrency: <span class="font-semibold text-slate-900">{{ maxConcurrent }}</span></li>
+                      <li>Respect idle: <span class="font-semibold" :class="respectIdle ? 'text-emerald-600' : 'text-amber-600'">{{ respectIdle ? 'enabled' : 'disabled' }}</span></li>
+                      <li>Auto-update: <span class="font-semibold" :class="autoUpdateEnabled ? 'text-emerald-600' : 'text-amber-600'">{{ autoUpdateEnabled ? 'enabled' : 'disabled' }}</span></li>
+                    </ul>
+                  </div>
+
+                  <div class="rounded-2xl border border-slate-200 bg-white/70 p-4 space-y-3 lg:col-span-2">
+                    <h4 class="text-sm font-semibold text-slate-700">Watched folders</h4>
+                    <ul v-if="watchedFolders.length" class="space-y-2 text-sm text-slate-600">
+                      <li v-for="folder in watchedFolders" :key="folder" class="flex items-center justify-between gap-3">
+                        <span class="truncate">{{ folder }}</span>
+                        <span class="chip">Watching</span>
+                      </li>
+                    </ul>
+                    <p v-else class="text-sm text-slate-500">No folders selected yet.</p>
+                  </div>
                 </div>
-              </div>
+              </section>
             </div>
           </div>
-          
-          <!-- File Explorer -->
-          <file-explorer></file-explorer>
+        </main>
+      </div>
+
+      <div v-if="toastMessage" class="fixed bottom-6 right-6 z-50">
+        <div class="rounded-2xl bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-xl">
+          {{ toastMessage }}
         </div>
       </div>
     `,
     data() {
       return {
-        showAdvanced: false,
-        logs: [],
         filesProcessed: 0,
         filesInQueue: 0,
         estimatedValue: '0',
         cpuUsage: 0,
-        memoryUsage: '0.0',
+        memoryUsage: '0/0',
+        logs: [],
         toastMessage: '',
         appVersion: '',
         llmReady: false,
@@ -528,78 +765,119 @@ document.addEventListener('DOMContentLoaded', () => {
         maxConcurrent: 2,
         paused: false,
         autoUpdateEnabled: true,
-        updateReady: false
+        updateReady: false,
+        toastTimeout: null,
+        watchedFolders: [],
+        activeTab: 'overview'
+      };
+    },
+    computed: {
+      vlmReady() {
+        return !!(this.modelStatus.vlm && this.modelStatus.vlm.present);
+      },
+      queueState() {
+        return this.paused ? 'Paused' : 'Running';
+      },
+      memoryPercent() {
+        const parts = this.memoryUsage.split('/');
+        if (parts.length !== 2) return '0%';
+        const used = parseFloat(parts[0]);
+        const total = parseFloat(parts[1]);
+        if (!used || !total) return '0%';
+        return `${Math.min(100, Math.round((used / total) * 100))}%`;
       }
     },
     async mounted() {
-      // Load initial data
       await this.loadInitialData();
-      
-      // Subscribe to real-time updates
       await this.subscribeToRealTimeUpdates();
-      // Get app version
       const v = await window.electronAPI.getAppVersion();
       if (v && v.success) this.appVersion = v.version;
       const llm = await window.electronAPI.getLLMStatus();
       if (llm && llm.success) this.llmReady = llm.isInitialized;
-      const s = await window.electronAPI.getProcessingSettings();
-      if (s && s.success) {
-        this.respectIdle = s.respectIdle;
-        this.maxConcurrent = s.maxConcurrent;
-        this.paused = s.paused;
-        this.autoUpdateEnabled = s.autoUpdateEnabled;
+      const settings = await window.electronAPI.getProcessingSettings();
+      if (settings && settings.success) {
+        this.respectIdle = settings.respectIdle;
+        this.maxConcurrent = settings.maxConcurrent;
+        this.paused = settings.paused;
+        this.autoUpdateEnabled = settings.autoUpdateEnabled;
       }
-      const ms = await window.electronAPI.getModelStatus();
-      if (ms && ms.success) this.modelStatus = ms.status || {};
+      const models = await window.electronAPI.getModelStatus();
+      if (models && models.success) this.modelStatus = models.status || {};
     },
     methods: {
       showToast(message) {
         this.toastMessage = message;
-        setTimeout(() => { this.toastMessage = ''; }, 3000);
+        window.clearTimeout(this.toastTimeout);
+        this.toastTimeout = window.setTimeout(() => {
+          this.toastMessage = '';
+        }, 3000);
       },
       async checkForUpdates() {
         try {
           await window.electronAPI.triggerUpdateCheck();
-        } catch (e) {
+        } catch (error) {
           this.showToast('Failed to check updates');
         }
       },
       async installUpdate() {
         try {
           await window.electronAPI.installUpdateNow();
-        } catch (e) {
+        } catch (error) {
           this.showToast('Failed to install update');
         }
       },
       async applySettings() {
-        await window.electronAPI.setProcessingSettings({ respectIdle: this.respectIdle, maxConcurrent: this.maxConcurrent, autoUpdateEnabled: this.autoUpdateEnabled });
+        await window.electronAPI.setProcessingSettings({
+          respectIdle: this.respectIdle,
+          maxConcurrent: this.maxConcurrent,
+          autoUpdateEnabled: this.autoUpdateEnabled
+        });
         this.showToast('Settings saved');
       },
       async pauseProcessing() {
-        const r = await window.electronAPI.pauseProcessing();
-        if (r && r.success) { this.paused = true; this.showToast('Paused'); }
+        const response = await window.electronAPI.pauseProcessing();
+        if (response && response.success) {
+          this.paused = true;
+          this.showToast('Processing paused');
+        }
       },
       async resumeProcessing() {
-        const r = await window.electronAPI.resumeProcessing();
-        if (r && r.success) { this.paused = false; this.showToast('Resumed'); }
+        const response = await window.electronAPI.resumeProcessing();
+        if (response && response.success) {
+          this.paused = false;
+          this.showToast('Processing resumed');
+        }
+      },
+      toggleProcessing() {
+        if (this.paused) {
+          this.resumeProcessing();
+        } else {
+          this.pauseProcessing();
+        }
+      },
+      setActiveTab(tab) {
+        this.activeTab = tab;
+      },
+      handleFoldersUpdated(folders) {
+        this.watchedFolders = folders;
       },
       async loadInitialData() {
         try {
-          // Load config to get initial folder count
           const config = await window.electronAPI.loadConfig();
-          if (config && config.selectedFolders) {
-            this.filesProcessed = config.selectedFolders.length;
+          if (config && Array.isArray(config.selectedFolders)) {
+            this.watchedFolders = config.selectedFolders;
           }
-          
-          // Load processing status
           const status = await window.electronAPI.getProcessingStatus();
-          if (status && status.success && status.pendingFiles) {
-            this.filesInQueue = status.pendingFiles.length;
+          if (status && status.success) {
+            this.filesInQueue = (status.pendingFiles || []).length;
           }
-          
-          // Initialize with some default logs
           this.logs = [
-            { id: Date.now(), time: new Date().toLocaleTimeString(), type: 'info', message: 'Application started' }
+            {
+              id: Date.now(),
+              time: new Date().toLocaleTimeString(),
+              type: 'info',
+              message: 'Dashboard initialised.'
+            }
           ];
         } catch (error) {
           console.error('Error loading initial data:', error);
@@ -607,15 +885,10 @@ document.addEventListener('DOMContentLoaded', () => {
       },
       async subscribeToRealTimeUpdates() {
         try {
-          // Subscribe to processing updates
           const result = await window.electronAPI.subscribeToProcessingUpdates();
-          if (result.success) {
-            console.log('Subscribed to processing updates');
-          } else {
+          if (!result.success) {
             console.error('Failed to subscribe to processing updates:', result.error);
           }
-          
-          // Listen for real-time updates
           window.electronAPI.onRealTimeUpdate((event, data) => {
             this.handleRealTimeUpdate(data);
           });
@@ -623,15 +896,36 @@ document.addEventListener('DOMContentLoaded', () => {
           console.error('Error subscribing to real-time updates:', error);
         }
       },
-      handleRealTimeUpdate(data) {
+      logAccent(type) {
+        switch (type) {
+          case 'success':
+            return 'bg-emerald-500';
+          case 'warning':
+            return 'bg-amber-500';
+          case 'error':
+            return 'bg-rose-500';
+          default:
+            return 'bg-slate-400';
+        }
+      },
+      logTone(type) {
+        switch (type) {
+          case 'success':
+            return 'text-emerald-600';
+          case 'warning':
+            return 'text-amber-600';
+          case 'error':
+            return 'text-rose-600';
+          default:
+            return 'text-slate-500';
+        }
+      },
+      handleRealTimeUpdate(payload) {
         try {
-          console.log('Received real-time update:', data);
-          
-          // Handle different types of updates
-          switch (data.eventType) {
+          switch (payload.eventType) {
             case 'system-metrics':
-              this.cpuUsage = data.data.cpuUsage;
-              this.memoryUsage = data.data.usedMem + '/' + data.data.totalMem;
+              this.cpuUsage = payload.data.cpuUsage;
+              this.memoryUsage = `${payload.data.usedMem}/${payload.data.totalMem}`;
               this.gotMetrics = true;
               break;
             case 'file-added':
@@ -639,178 +933,159 @@ document.addEventListener('DOMContentLoaded', () => {
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'info',
-                message: `File added: ${data.data.filePath}`
+                message: `File queued: ${payload.data.filePath}`
               });
               this.filesInQueue++;
               break;
-              
             case 'file-modified':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'info',
-                message: `File modified: ${data.data.filePath}`
+                message: `File updated: ${payload.data.filePath}`
               });
               break;
-              
             case 'file-removed':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'info',
-                message: `File removed: ${data.data.filePath}`
+                message: `File removed: ${payload.data.filePath}`
               });
               break;
-              
             case 'file-processed':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'success',
-                message: `File processed: ${data.data.filePath} (Quality: ${(data.data.qualityScore * 100).toFixed(1)}%)`
+                message: `Processed: ${payload.data.filePath} (${(payload.data.qualityScore * 100).toFixed(1)}%)`
               });
               this.filesProcessed++;
-              this.filesInQueue--;
-              // Update estimated value (simplified calculation)
-              const valueIncrease = Math.round(data.data.qualityScore * 100);
-              this.estimatedValue = (parseInt(this.estimatedValue.replace(/,/g, '')) + valueIncrease).toLocaleString();
+              this.filesInQueue = Math.max(0, this.filesInQueue - 1);
+              const valueIncrease = Math.round(payload.data.qualityScore * 100);
+              const numericValue = parseInt(this.estimatedValue.replace(/,/g, ''), 10) || 0;
+              this.estimatedValue = (numericValue + valueIncrease).toLocaleString();
               break;
-            
             case 'file-result':
-              // Secondary event with detailed payload
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'info',
-                message: `Result saved: ${data.data.filePath}`
+                message: `Metadata saved: ${payload.data.filePath}`
               });
               break;
-              
             case 'processing-error':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'error',
-                message: `Processing error: ${data.data.filePath} - ${data.data.error}`
+                message: `Processing error: ${payload.data.filePath} – ${payload.data.error}`
               });
-              this.showToast(`Error: ${data.data.error}`);
+              this.showToast(`Error: ${payload.data.error}`);
               break;
-
             case 'bootstrap-info':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'info',
-                message: `Bootstrap: current ${data.data.currentVersion} latest ${data.data.latestVersion}`
+                message: `Bootstrap: current ${payload.data.currentVersion}, latest ${payload.data.latestVersion}`
               });
               break;
-
             case 'update-available':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'warning',
-                message: `Update available ${data.data.latestVersion}. Download: ${data.data.downloadUrl}`
+                message: `Update available ${payload.data.latestVersion}`
               });
-              this.updateInfo = data.data;
+              this.updateInfo = payload.data;
               break;
             case 'updater-update-available':
               this.logs.unshift({
-                id: Date.now(), time: new Date().toLocaleTimeString(), type: 'warning',
-                message: `Updater: update available ${data.data && data.data.version ? data.data.version : ''}`
+                id: Date.now(),
+                time: new Date().toLocaleTimeString(),
+                type: 'warning',
+                message: `Updater detected version ${payload.data?.version || '?'}`
               });
               break;
             case 'updater-update-downloaded':
               this.logs.unshift({
-                id: Date.now(), time: new Date().toLocaleTimeString(), type: 'success',
-                message: `Updater: update downloaded`
+                id: Date.now(),
+                time: new Date().toLocaleTimeString(),
+                type: 'success',
+                message: 'Update downloaded and ready to install'
               });
-              this.showToast('Update downloaded. Ready to install.');
               this.updateReady = true;
+              this.showToast('Update ready to install');
               break;
             case 'updater-error':
               this.logs.unshift({
-                id: Date.now(), time: new Date().toLocaleTimeString(), type: 'error',
-                message: `Updater error: ${data.data && data.data.message ? data.data.message : ''}`
+                id: Date.now(),
+                time: new Date().toLocaleTimeString(),
+                type: 'error',
+                message: `Updater error: ${payload.data?.message || 'Unknown error'}`
               });
               break;
-
             case 'model-download-started':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'info',
-                message: `Model download started: ${data.data.type}`
+                message: `Model download started: ${payload.data.type}`
               });
-              this.modelProgress[data.data.type] = { percent: 0 };
+              this.modelProgress[payload.data.type] = { percent: 0 };
               break;
-
             case 'model-download-progress':
-              this.logs.unshift({
-                id: Date.now(),
-                time: new Date().toLocaleTimeString(),
-                type: 'info',
-                message: `Model ${data.data.type} ${data.data.percent || 0}%`
-              });
-              this.modelProgress[data.data.type] = { percent: data.data.percent || 0 };
+              this.modelProgress[payload.data.type] = { percent: payload.data.percent || 0 };
               break;
-
             case 'model-download-completed':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'success',
-                message: `Model downloaded: ${data.data.type}`
+                message: `Model ready: ${payload.data.type}`
               });
-              this.modelProgress[data.data.type] = { percent: 100 };
-              this.modelStatus[data.data.type] = { present: true };
+              this.modelProgress[payload.data.type] = { percent: 100 };
+              this.modelStatus[payload.data.type] = { present: true };
               break;
-
             case 'model-download-error':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'error',
-                message: `Model download failed: ${data.data.type} - ${data.data.error}`
+                message: `Model download failed: ${payload.data.type} – ${payload.data.error}`
               });
               break;
-              
             case 'folder-watching':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'info',
-                message: `Folder watching ${data.data.status}: ${data.data.folderPath}`
+                message: `Folder ${payload.data.status}: ${payload.data.folderPath}`
               });
               break;
-              
             case 'watcher-error':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'error',
-                message: `Watcher error for ${data.data.folderPath}: ${data.data.error}`
+                message: `Watcher error: ${payload.data.folderPath} – ${payload.data.error}`
               });
               break;
-              
             default:
-              console.log('Unknown real-time update event:', data.eventType);
+              console.log('Unknown real-time update event:', payload.eventType);
           }
-          
-          // Keep only the last 100 logs to prevent memory issues
-          if (this.logs.length > 100) {
-            this.logs = this.logs.slice(0, 100);
+
+          if (this.logs.length > 120) {
+            this.logs = this.logs.slice(0, 120);
           }
         } catch (error) {
           console.error('Error handling real-time update:', error);
         }
       }
-    },
-    components: {
-      'file-explorer': FileExplorer
     }
   };
-  
+
   const app = createApp(App);
   app.mount('#app');
 });
