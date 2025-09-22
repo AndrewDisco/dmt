@@ -177,17 +177,356 @@ class DatabaseManager {
   // Apply database migrations
   applyMigrations() {
     try {
-      // For now, we'll just log that migrations are being applied
       console.log('Applying database migrations...');
-      
-      // In a real implementation, we would check the current schema version
-      // and apply any necessary migrations
-      
+
+      // Migration 1: Enhanced quality metrics tables
+      this.applyMigration_v1_1_EnhancedMetrics();
+
+      // Migration 2: IPTO licensing system tables
+      this.applyMigration_v1_2_IPTOLicensing();
+
+      // Migration 3: File value rating tables
+      this.applyMigration_v1_3_ValueRating();
+
       console.log('Database migrations applied successfully');
     } catch (error) {
       console.error('Error applying database migrations:', error);
       throw error;
     }
+  }
+
+  // Migration v1.1: Enhanced Quality Metrics
+  applyMigration_v1_1_EnhancedMetrics() {
+    // Check if migration already applied
+    this.db.get(`SELECT COUNT(*) as count FROM sqlite_master WHERE type='table' AND name='text_quality_metrics'`, (err, row) => {
+      if (!err && row.count === 0) {
+        console.log('Applying migration v1.1: Enhanced Quality Metrics...');
+
+        // Text quality metrics table
+        this.db.run(`
+          CREATE TABLE text_quality_metrics (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            file_id INTEGER REFERENCES files(id),
+
+            -- Readability metrics
+            flesch_reading_ease REAL,
+            flesch_kincaid_grade REAL,
+            smog_grade REAL,
+            coleman_liau_index REAL,
+            readability_score REAL,
+
+            -- Advanced text analysis
+            perplexity REAL,
+            semantic_coherence REAL,
+            lexical_coherence REAL,
+            lexical_diversity REAL,
+            syntactic_complexity REAL,
+            information_density REAL,
+
+            -- Sentiment analysis
+            sentiment_score REAL,
+            sentiment_polarity TEXT,
+            sentiment_magnitude REAL,
+
+            -- LLM-based quality scores
+            llm_grammar_score REAL,
+            llm_clarity_score REAL,
+            llm_structure_score REAL,
+            llm_style_score REAL,
+            llm_overall_score REAL,
+
+            -- Composite scores
+            composite_quality REAL,
+            confidence_score REAL,
+
+            -- Metadata
+            text_length INTEGER,
+            analysis_method TEXT,
+            model_version TEXT,
+            analysis_timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+
+            UNIQUE(file_id)
+          )
+        `);
+
+        // Performance metrics table
+        this.db.run(`
+          CREATE TABLE performance_metrics (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            file_id INTEGER REFERENCES files(id),
+            processing_stage TEXT, -- 'parsing', 'llm-analysis', 'vlm-analysis', 'scoring', 'licensing'
+            processing_time_ms INTEGER,
+            memory_usage_mb REAL,
+            cpu_usage_percent REAL,
+            success BOOLEAN,
+            error_message TEXT,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+          )
+        `);
+
+        // Record migration
+        this.db.run(`
+          INSERT INTO migrations (version, description, applied_at)
+          VALUES ('1.1', 'Enhanced Quality Metrics Tables', datetime('now'))
+        `);
+      }
+    });
+  }
+
+  // Migration v1.2: IPTO Licensing System
+  applyMigration_v1_2_IPTOLicensing() {
+    this.db.get(`SELECT COUNT(*) as count FROM sqlite_master WHERE type='table' AND name='ipto_licenses'`, (err, row) => {
+      if (!err && row.count === 0) {
+        console.log('Applying migration v1.2: IPTO Licensing System...');
+
+        // IPTO licenses table
+        this.db.run(`
+          CREATE TABLE ipto_licenses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            license_id TEXT UNIQUE NOT NULL,
+            file_id INTEGER REFERENCES files(id),
+
+            -- License metadata
+            license_version TEXT DEFAULT '1.0',
+            license_type TEXT DEFAULT 'IPTO-Standard',
+            license_tier TEXT NOT NULL,
+
+            -- File verification
+            file_hash TEXT NOT NULL,
+            file_size INTEGER,
+            content_type TEXT,
+
+            -- Value assessment
+            value_score REAL NOT NULL,
+            content_value REAL,
+            rarity_score REAL,
+            commercial_value REAL,
+            educational_value REAL,
+            technical_value REAL,
+
+            -- Quality metrics summary
+            overall_quality REAL,
+            readability_score REAL,
+            coherence_score REAL,
+            complexity_score REAL,
+            information_density REAL,
+
+            -- License terms
+            commercial_use BOOLEAN DEFAULT FALSE,
+            modification_rights TEXT,
+            distribution_rights TEXT,
+            exclusivity_level TEXT DEFAULT 'non-exclusive',
+            revenue_share_required BOOLEAN DEFAULT FALSE,
+            attribution_required BOOLEAN DEFAULT TRUE,
+            sublicensing_allowed BOOLEAN DEFAULT FALSE,
+
+            -- Pricing
+            base_price_usd REAL DEFAULT 0,
+            revenue_share_percent INTEGER DEFAULT 0,
+            pricing_tier TEXT,
+            pricing_model TEXT DEFAULT 'value-based',
+
+            -- Cryptographic data
+            signature_hash TEXT,
+            signature_algorithm TEXT,
+            public_key_hash TEXT,
+
+            -- Timestamps
+            issued_at DATETIME NOT NULL,
+            expires_at DATETIME,
+            revoked_at DATETIME,
+
+            -- Status tracking
+            verification_status TEXT DEFAULT 'valid',
+            last_verified_at DATETIME,
+            usage_count INTEGER DEFAULT 0,
+            last_accessed_at DATETIME,
+
+            UNIQUE(file_id, license_version)
+          )
+        `);
+
+        // License transfers table
+        this.db.run(`
+          CREATE TABLE license_transfers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            license_id TEXT REFERENCES ipto_licenses(license_id),
+            transfer_id TEXT UNIQUE NOT NULL,
+            from_address TEXT,
+            to_address TEXT,
+            transfer_type TEXT, -- 'sale', 'assignment', 'sublicense', 'inheritance'
+            transaction_amount REAL,
+            transaction_currency TEXT DEFAULT 'USD',
+            transfer_signature TEXT,
+            blockchain_tx_hash TEXT,
+            status TEXT DEFAULT 'completed',
+            transferred_at DATETIME NOT NULL
+          )
+        `);
+
+        // License usage log table
+        this.db.run(`
+          CREATE TABLE license_usage_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            license_id TEXT REFERENCES ipto_licenses(license_id),
+            usage_type TEXT NOT NULL, -- 'view', 'download', 'modify', 'distribute', 'commercial-use'
+            user_identifier TEXT,
+            ip_address TEXT,
+            user_agent TEXT,
+            session_id TEXT,
+            usage_duration_ms INTEGER,
+            bytes_transferred INTEGER,
+            usage_metadata TEXT, -- JSON metadata
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+          )
+        `);
+
+        // License revocations table
+        this.db.run(`
+          CREATE TABLE license_revocations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            license_id TEXT REFERENCES ipto_licenses(license_id),
+            revocation_id TEXT UNIQUE NOT NULL,
+            reason TEXT NOT NULL,
+            revoked_by TEXT,
+            revocation_signature TEXT,
+            effective_date DATETIME,
+            revoked_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          )
+        `);
+
+        // Create indexes for performance
+        this.db.run(`CREATE INDEX idx_ipto_licenses_file_id ON ipto_licenses(file_id)`);
+        this.db.run(`CREATE INDEX idx_ipto_licenses_tier ON ipto_licenses(license_tier)`);
+        this.db.run(`CREATE INDEX idx_ipto_licenses_value_score ON ipto_licenses(value_score)`);
+        this.db.run(`CREATE INDEX idx_license_usage_log_license_id ON license_usage_log(license_id)`);
+        this.db.run(`CREATE INDEX idx_license_usage_log_timestamp ON license_usage_log(timestamp)`);
+
+        // Record migration
+        this.db.run(`
+          INSERT INTO migrations (version, description, applied_at)
+          VALUES ('1.2', 'IPTO Licensing System Tables', datetime('now'))
+        `);
+      }
+    });
+  }
+
+  // Migration v1.3: File Value Rating System
+  applyMigration_v1_3_ValueRating() {
+    this.db.get(`SELECT COUNT(*) as count FROM sqlite_master WHERE type='table' AND name='file_value_ratings'`, (err, row) => {
+      if (!err && row.count === 0) {
+        console.log('Applying migration v1.3: File Value Rating System...');
+
+        // File value ratings table
+        this.db.run(`
+          CREATE TABLE file_value_ratings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            file_id INTEGER REFERENCES files(id),
+
+            -- Value components (0-1 scale)
+            content_value REAL,
+            rarity_score REAL,
+            commercial_value REAL,
+            educational_value REAL,
+            technical_value REAL,
+            overall_value REAL,
+
+            -- Value tier assignment
+            value_tier TEXT, -- 'Platinum', 'Gold', 'Silver', 'Bronze', 'Standard'
+
+            -- Detailed content analysis
+            uniqueness_score REAL,
+            completeness_score REAL,
+            accuracy_score REAL,
+            relevance_score REAL,
+
+            -- Market analysis
+            market_demand_score REAL,
+            professional_quality_score REAL,
+            monetization_potential REAL,
+            competitive_advantage REAL,
+
+            -- Educational assessment
+            learning_potential REAL,
+            skill_development_score REAL,
+            knowledge_transfer_score REAL,
+            curriculum_alignment REAL,
+
+            -- Technical assessment
+            code_quality_score REAL,
+            documentation_quality REAL,
+            architecture_score REAL,
+            reusability_score REAL,
+
+            -- Assessment metadata
+            assessment_method TEXT, -- 'llm-based', 'hybrid', 'manual'
+            confidence_level REAL,
+            assessment_date DATETIME DEFAULT CURRENT_TIMESTAMP,
+            assessor_version TEXT,
+            review_required BOOLEAN DEFAULT FALSE,
+
+            UNIQUE(file_id)
+          )
+        `);
+
+        // Content fingerprints for rarity assessment
+        this.db.run(`
+          CREATE TABLE content_fingerprints (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            content_hash TEXT UNIQUE NOT NULL,
+            content_type TEXT,
+            fingerprint_method TEXT, -- 'semantic', 'syntactic', 'lexical'
+            fingerprint_data TEXT, -- JSON data
+            occurrence_count INTEGER DEFAULT 1,
+            first_seen DATETIME DEFAULT CURRENT_TIMESTAMP,
+            last_updated DATETIME DEFAULT CURRENT_TIMESTAMP
+          )
+        `);
+
+        // Market indicators for commercial value assessment
+        this.db.run(`
+          CREATE TABLE market_indicators (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            content_category TEXT, -- 'code', 'documentation', 'research', 'creative', 'business'
+            subcategory TEXT,
+            demand_score REAL, -- 0-1 scale
+            supply_saturation REAL, -- 0-1 scale
+            price_trend TEXT, -- 'increasing', 'stable', 'decreasing'
+            market_size_estimate INTEGER,
+            growth_rate REAL,
+            seasonality_factor REAL,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          )
+        `);
+
+        // Value assessment history for tracking changes over time
+        this.db.run(`
+          CREATE TABLE value_assessment_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            file_id INTEGER REFERENCES files(id),
+            previous_value REAL,
+            new_value REAL,
+            change_reason TEXT,
+            change_magnitude REAL,
+            assessment_method TEXT,
+            changed_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          )
+        `);
+
+        // Create indexes for performance
+        this.db.run(`CREATE INDEX idx_file_value_ratings_file_id ON file_value_ratings(file_id)`);
+        this.db.run(`CREATE INDEX idx_file_value_ratings_overall_value ON file_value_ratings(overall_value)`);
+        this.db.run(`CREATE INDEX idx_file_value_ratings_tier ON file_value_ratings(value_tier)`);
+        this.db.run(`CREATE INDEX idx_content_fingerprints_hash ON content_fingerprints(content_hash)`);
+        this.db.run(`CREATE INDEX idx_market_indicators_category ON market_indicators(content_category)`);
+
+        // Record migration
+        this.db.run(`
+          INSERT INTO migrations (version, description, applied_at)
+          VALUES ('1.3', 'File Value Rating System Tables', datetime('now'))
+        `);
+      }
+    });
   }
 
   // Add file to database
