@@ -4,6 +4,7 @@ const { initializeLlama, processTextWithLLM } = require('./llm');
 const { addFolderToConfig, loadConfig, removeFolderFromConfig, saveConfig } = require('./config');
 const MainOrchestrator = require('./MainOrchestrator');
 const SystemTrayManager = require('./modules/system/SystemTrayManager');
+const WebRTCFileTransfer = require('./modules/webrtc/WebRTCFileTransfer');
 const os = require('os');
 let autoUpdaterRef = null;
 const { fetchBootstrapInfo, isUpdateAvailable } = require('./modules/network/BootstrapService');
@@ -17,6 +18,9 @@ let orchestrator = null;
 
 // System tray manager
 let systemTrayManager = null;
+
+// WebRTC file transfer manager
+let webrtcFileTransfer = null;
 
 // Main window reference
 let mainWindow = null;
@@ -52,20 +56,25 @@ const createWindow = () => {
   
   // Handle window close event
   mainWindow.on('close', (event) => {
-    // On Linux, check if system tray is available
     const platform = os.platform();
+
     if (platform === 'linux') {
-      // On Linux, we might not have system tray support
-      // Check if we should minimize to tray or just hide
       if (systemTrayManager && systemTrayManager.tray) {
         // System tray is available, minimize to tray
         event.preventDefault();
         mainWindow.hide();
       } else {
-        // No system tray available on Linux
-        // Give user a choice: minimize to dock/taskbar or quit
+        // No system tray on Linux - hide window and show notification
         event.preventDefault();
         mainWindow.hide();
+
+        // Show notification about how to restore window
+        if (systemTrayManager) {
+          systemTrayManager.showDesktopNotification(
+            'IPTO.AI Minimized',
+            'Application is running in background. Use Ctrl+Alt+D to restore or check your application menu.'
+          );
+        }
       }
     } else {
       // On Windows/macOS, minimize to tray
@@ -473,6 +482,253 @@ ipcMain.handle('subscribe-to-processing-updates', async (event) => {
   }
 });
 
+// WebRTC File Transfer handlers
+ipcMain.handle('select-file-to-share', async () => {
+  try {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select file to share',
+      properties: ['openFile'],
+      filters: [
+        { name: 'All Files', extensions: ['*'] },
+        { name: 'Documents', extensions: ['pdf', 'doc', 'docx', 'txt', 'md'] },
+        { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'gif', 'bmp'] },
+        { name: 'Videos', extensions: ['mp4', 'avi', 'mov', 'wmv'] },
+        { name: 'Archives', extensions: ['zip', 'rar', '7z', 'tar', 'gz'] }
+      ]
+    });
+
+    if (result.canceled || !result.filePaths.length) {
+      return { success: false, error: 'No file selected' };
+    }
+
+    const filePath = result.filePaths[0];
+    const stats = require('fs').statSync(filePath);
+
+    return {
+      success: true,
+      file: {
+        path: filePath,
+        name: require('path').basename(filePath),
+        size: stats.size
+      }
+    };
+  } catch (error) {
+    console.error('Error selecting file:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('share-file', async (event, filePath) => {
+  try {
+    if (!webrtcFileTransfer) {
+      webrtcFileTransfer = new WebRTCFileTransfer();
+      setupWebRTCEventHandlers();
+    }
+
+    const result = await webrtcFileTransfer.shareFile(filePath);
+    return result;
+  } catch (error) {
+    console.error('Error sharing file:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('request-file', async (event, shareKey) => {
+  try {
+    if (!webrtcFileTransfer) {
+      webrtcFileTransfer = new WebRTCFileTransfer();
+      setupWebRTCEventHandlers();
+    }
+
+    // Check if file exists for this key
+    const fileInfo = webrtcFileTransfer.getFileInfo(shareKey);
+    if (!fileInfo.success) {
+      return fileInfo;
+    }
+
+    // Create peer connection for receiving
+    const connectionResult = await webrtcFileTransfer.createPeerConnection(shareKey, false);
+    if (!connectionResult.success) {
+      return connectionResult;
+    }
+
+    // Request the file
+    const requestResult = await webrtcFileTransfer.requestFile(shareKey, connectionResult.connectionId);
+    return requestResult;
+  } catch (error) {
+    console.error('Error requesting file:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('get-active-shares', async () => {
+  try {
+    if (!webrtcFileTransfer) {
+      return { success: true, shares: [] };
+    }
+
+    const shares = webrtcFileTransfer.getActiveShares();
+    return { success: true, shares };
+  } catch (error) {
+    console.error('Error getting active shares:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('stop-sharing', async (event, hash) => {
+  try {
+    if (!webrtcFileTransfer) {
+      return { success: false, error: 'WebRTC not initialized' };
+    }
+
+    // Remove the file share
+    webrtcFileTransfer.fileShares.delete(hash);
+    return { success: true };
+  } catch (error) {
+    console.error('Error stopping share:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+// Setup WebRTC event handlers
+function setupWebRTCEventHandlers() {
+  if (!webrtcFileTransfer) return;
+
+  webrtcFileTransfer.on('file-shared', (fileInfo) => {
+    console.log('File shared:', fileInfo);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('webrtc-file-shared', fileInfo);
+    }
+  });
+
+  webrtcFileTransfer.on('file-received', async (data) => {
+    console.log('File received:', data.fileName);
+
+    try {
+      // Save received file to downloads folder
+      const { app } = require('electron');
+      const downloadsPath = app.getPath('downloads');
+      const filePath = require('path').join(downloadsPath, data.fileName);
+
+      require('fs').writeFileSync(filePath, data.fileBuffer);
+
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('webrtc-file-received', {
+          fileName: data.fileName,
+          filePath: filePath,
+          fileSize: data.fileSize
+        });
+      }
+
+      // Show notification
+      if (systemTrayManager) {
+        systemTrayManager.showNotification(
+          'File Received',
+          `${data.fileName} has been downloaded to your Downloads folder`
+        );
+      }
+    } catch (error) {
+      console.error('Error saving received file:', error);
+    }
+  });
+
+  webrtcFileTransfer.on('transfer-progress', (data) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('webrtc-transfer-progress', data);
+    }
+  });
+
+  webrtcFileTransfer.on('transfer-complete', (data) => {
+    console.log('Transfer complete:', data);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('webrtc-transfer-complete', data);
+    }
+  });
+
+  webrtcFileTransfer.on('transfer-error', (data) => {
+    console.error('Transfer error:', data);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('webrtc-transfer-error', data);
+    }
+  });
+
+  webrtcFileTransfer.on('connection-state-change', (data) => {
+    console.log('Connection state change:', data);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('webrtc-connection-state-change', data);
+    }
+  });
+}
+
+// System tray integration handlers
+ipcMain.on('toggle-processing-from-tray', async () => {
+  try {
+    if (!orchestrator) return;
+
+    const status = await orchestrator.getProcessingSettings();
+    if (status.paused) {
+      await orchestrator.resumeProcessing();
+      if (systemTrayManager) {
+        systemTrayManager.updateProcessingStatus(true, false, status.filesProcessed || 0);
+      }
+    } else {
+      await orchestrator.pauseProcessing();
+      if (systemTrayManager) {
+        systemTrayManager.updateProcessingStatus(false, true, status.filesProcessed || 0);
+      }
+    }
+  } catch (error) {
+    console.error('Error toggling processing from tray:', error);
+  }
+});
+
+ipcMain.handle('update-tray-status', async (event, data) => {
+  try {
+    if (systemTrayManager) {
+      systemTrayManager.updateProcessingStatus(
+        data.isProcessing || false,
+        data.isPaused || false,
+        data.filesProcessed || 0
+      );
+    }
+    return { success: true };
+  } catch (error) {
+    console.error('Error updating tray status:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+// Real-time update handler with tray integration
+function sendRealTimeUpdate(eventType, data) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('real-time-update', {
+      eventType,
+      data,
+      timestamp: Date.now()
+    });
+  }
+
+  // Update system tray based on events
+  if (systemTrayManager) {
+    switch (eventType) {
+      case 'file-processed':
+        systemTrayManager.updateProcessingStatus(true, false, data.totalProcessed || 0);
+        break;
+      case 'processing-paused':
+        systemTrayManager.updateProcessingStatus(false, true, data.filesProcessed || 0);
+        break;
+      case 'processing-resumed':
+        systemTrayManager.updateProcessingStatus(true, false, data.filesProcessed || 0);
+        break;
+      case 'processing-error':
+        if (systemTrayManager.showNotification) {
+          systemTrayManager.showNotification('Processing Error', data.error || 'An error occurred');
+        }
+        break;
+    }
+  }
+}
+
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
@@ -483,11 +739,22 @@ app.on('ready', async () => {
   try {
     systemTrayManager = new SystemTrayManager(mainWindow);
     const trayCreated = systemTrayManager.createTray();
+
     if (os.platform() === 'linux' && !trayCreated) {
-      console.log('System tray not available on Linux - application will run in background');
+      console.log('System tray not available on Linux - using desktop notifications and shortcuts');
+      console.log('Use Ctrl+Alt+D to show/hide the application window');
+
+      // Show welcome notification on Linux without tray
+      setTimeout(() => {
+        systemTrayManager.showDesktopNotification(
+          'IPTO.AI Started',
+          'Application is running in background. Use Ctrl+Alt+D to show/hide window.'
+        );
+      }, 2000);
     }
   } catch (error) {
     console.error('Failed to create system tray:', error);
+    console.log('Continuing without system tray support');
   }
 
   const initialConfig = loadConfig();
@@ -607,6 +874,10 @@ app.on('before-quit', async () => {
 
   if (systemTrayManager) {
     systemTrayManager.destroyTray();
+  }
+
+  if (webrtcFileTransfer) {
+    webrtcFileTransfer.cleanup();
   }
 });
 

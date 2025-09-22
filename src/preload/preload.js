@@ -28,4 +28,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   , resumeProcessing: () => ipcRenderer.invoke('resume-processing')
   , getModelStatus: () => ipcRenderer.invoke('get-model-status')
   , installUpdateNow: () => ipcRenderer.invoke('install-update-now')
+  // WebRTC File Transfer APIs
+  , selectFileToShare: () => ipcRenderer.invoke('select-file-to-share')
+  , shareFile: (filePath) => ipcRenderer.invoke('share-file', filePath)
+  , requestFile: (shareKey) => ipcRenderer.invoke('request-file', shareKey)
+  , getActiveShares: () => ipcRenderer.invoke('get-active-shares')
+  , stopSharing: (hash) => ipcRenderer.invoke('stop-sharing', hash)
+  // WebRTC event listeners
+  , onWebRTCFileShared: (callback) => ipcRenderer.on('webrtc-file-shared', callback)
+  , onWebRTCFileReceived: (callback) => ipcRenderer.on('webrtc-file-received', callback)
+  , onWebRTCTransferProgress: (callback) => ipcRenderer.on('webrtc-transfer-progress', callback)
+  , onWebRTCTransferComplete: (callback) => ipcRenderer.on('webrtc-transfer-complete', callback)
+  , onWebRTCTransferError: (callback) => ipcRenderer.on('webrtc-transfer-error', callback)
+  , onWebRTCConnectionStateChange: (callback) => ipcRenderer.on('webrtc-connection-state-change', callback)
 });

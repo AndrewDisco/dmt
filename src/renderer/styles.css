@@ -10,15 +10,15 @@
 
 @layer components {
   .app-shell {
-    @apply min-h-screen flex flex-col lg:flex-row gap-6 lg:gap-10 px-6 py-6 lg:px-10 lg:py-12;
+    @apply flex flex-col lg:flex-row gap-6 lg:gap-10 px-6 py-6 lg:px-10;
   }
 
   .app-sidebar {
-    @apply lg:w-72 flex-shrink-0 space-y-6;
+    @apply lg:w-64 flex-shrink-0 space-y-4;
   }
 
   .app-main {
-    @apply flex-1 space-y-6 pb-12;
+    @apply flex-1 space-y-6;
   }
 
   .s-card {
@@ -55,6 +55,10 @@
 
   .nav-pill--active {
     @apply border-transparent bg-slate-900 text-white shadow;
+  }
+
+  .nav-pill--compact {
+    @apply justify-between px-3 py-1.5 text-xs;
   }
 
   .badge {
@@ -107,6 +111,27 @@
 
   .tab-button--active {
     @apply bg-slate-900 text-white shadow;
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+  }
+
+  .scrollbar-thumb-slate-300::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .scrollbar-thumb-slate-300::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .scrollbar-thumb-slate-300::-webkit-scrollbar-thumb {
+    background-color: rgb(203 213 225);
+    border-radius: 3px;
+  }
+
+  .scrollbar-thumb-slate-300::-webkit-scrollbar-thumb:hover {
+    background-color: rgb(148 163 184);
   }
 }
 

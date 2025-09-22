@@ -1,0 +1,145 @@
+name: Build Cross-Platform Releases
+
+on:
+  push:
+    branches: [ main, develop ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          # Windows builds
+          - os: windows-latest
+            platform: win
+            arch: x64
+            name: Windows x64
+          - os: windows-latest
+            platform: win
+            arch: ia32
+            name: Windows x86
+          - os: windows-latest
+            platform: win
+            arch: arm64
+            name: Windows ARM64
+
+          # macOS builds
+          - os: macos-latest
+            platform: mac
+            arch: x64
+            name: macOS Intel
+          - os: macos-latest
+            platform: mac
+            arch: arm64
+            name: macOS Apple Silicon
+          - os: macos-latest
+            platform: mac
+            arch: universal
+            name: macOS Universal
+
+          # Linux builds
+          - os: ubuntu-latest
+            platform: linux
+            arch: x64
+            name: Linux x64
+          - os: ubuntu-latest
+            platform: linux
+            arch: arm64
+            name: Linux ARM64
+          - os: ubuntu-latest
+            platform: linux
+            arch: armv7l
+            name: Linux ARMv7
+
+    runs-on: ${{ matrix.os }}
+    name: Build ${{ matrix.name }}
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-js-version: '18'
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Install system dependencies (Linux)
+      if: matrix.os == 'ubuntu-latest'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libnss3-dev libatk-bridge2.0-dev libgtk-3-dev libgconf-2-4
+
+    - name: Build CSS
+      run: npm run build:css
+
+    - name: Create build assets
+      run: node scripts/build.js --help  # This will create placeholder assets
+
+    - name: Build application
+      run: npm run build:${{ matrix.platform }}-${{ matrix.arch }}
+
+    - name: Upload build artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: build-${{ matrix.platform }}-${{ matrix.arch }}
+        path: dist/
+        retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    name: Create Release
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Download all artifacts
+      uses: actions/download-artifact@v4
+      with:
+        path: dist-all/
+
+    - name: Create Release
+      uses: softprops/action-gh-release@v1
+      with:
+        files: dist-all/**/*
+        draft: false
+        prerelease: ${{ contains(github.ref, '-') }}
+        generate_release_notes: true
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  test-build:
+    runs-on: ubuntu-latest
+    name: Test Build Script
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-js-version: '18'
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Test build script
+      run: node scripts/build.js --help
+
+    - name: Test CSS build
+      run: npm run build:css
+
+    - name: Test pack (no dist)
+      run: npm run pack:linux

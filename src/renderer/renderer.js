@@ -4,7 +4,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const FileExplorer = {
     template: `
-      <section class="flex h-full flex-col gap-6">
+      <section class="flex h-[500px] flex-col gap-6">
         <header class="flex flex-col gap-1 border-b border-slate-200 pb-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -33,12 +33,12 @@ document.addEventListener('DOMContentLoaded', () => {
         </header>
 
         <div class="grid flex-1 gap-4 lg:grid-cols-[18rem,1fr]">
-          <aside class="flex min-h-0 flex-col rounded-2xl border border-slate-200 bg-white/60 p-3">
+          <aside class="flex min-h-0 flex-col rounded-2xl border border-slate-200 bg-white/60 p-4">
             <div class="flex items-center justify-between px-1 text-xs uppercase tracking-wide text-slate-500">
               <span>Watched folders</span>
               <span class="font-semibold text-slate-400">{{ folders.length }}</span>
             </div>
-            <div class="mt-3 flex-1 space-y-2 overflow-y-auto pr-1">
+            <div class="mt-3 flex-1 space-y-2 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-transparent">
               <div v-if="!folders.length" class="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center text-sm text-slate-500">
                 No folders yet. Add your first source to begin.
               </div>
@@ -51,7 +51,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div
                   role="button"
                   tabindex="0"
-                  class="flex w-full items-center gap-3 rounded-2xl px-3 py-2 text-left focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                  class="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left focus:outline-none focus:ring-2 focus:ring-slate-900/20"
                   :class="{ 'border-slate-900/20 bg-slate-900/5': currentPath === folder }"
                   @click="navigateToFolder(folder)"
                   @keydown.enter.prevent="navigateToFolder(folder)"
@@ -59,8 +59,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 >
                   <span class="text-lg">📁</span>
                   <div class="min-w-0 flex-1">
-                    <div class="truncate text-sm font-medium text-slate-800">{{ getFolderName(folder) }}</div>
-                    <div class="truncate text-xs text-slate-500">{{ folder }}</div>
+                    <div class="truncate text-sm font-medium text-slate-800" :title="getFolderName(folder)">{{ getFolderName(folder) }}</div>
+                    <div class="truncate text-xs text-slate-500" :title="folder">{{ folder }}</div>
                   </div>
                   <button
                     type="button"
@@ -106,12 +106,13 @@ document.addEventListener('DOMContentLoaded', () => {
               </div>
             </header>
 
-            <div class="relative flex-1 overflow-y-auto">
+            <div class="relative flex-1 min-h-0">
               <div v-if="isLoadingFolder" class="space-y-3 p-4">
                 <div v-for="n in 8" :key="n" class="skeleton h-10"></div>
               </div>
 
-              <div v-else class="divide-y divide-slate-100">
+              <div v-else class="h-full overflow-y-auto scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-transparent">
+                <div class="divide-y divide-slate-100">
                 <button
                   v-if="!isAtRoot && currentPath"
                   type="button"
@@ -136,9 +137,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     @click="item.type === 'folder' ? navigateToFolder(item.path) : null"
                   >
                     <span class="text-xl">{{ item.type === 'folder' ? '📁' : '📄' }}</span>
-                    <div class="min-w-0">
-                      <p class="truncate text-sm font-medium text-slate-800">{{ item.name }}</p>
-                      <p v-if="item.type === 'file'" class="text-xs text-slate-500">{{ formatFileSize(item.size) }}</p>
+                    <div class="min-w-0 flex-1">
+                      <p class="break-words text-sm font-medium text-slate-800 leading-tight" :title="item.name" style="word-break: break-word; hyphens: auto;">{{ item.name }}</p>
+                      <p v-if="item.type === 'file'" class="text-xs text-slate-500" :title="formatFileSize(item.size)">{{ formatFileSize(item.size) }}</p>
                     </div>
                   </div>
 
@@ -152,6 +153,14 @@ document.addEventListener('DOMContentLoaded', () => {
                       Info
                     </button>
                     <button
+                      v-if="item.type === 'file'"
+                      type="button"
+                      @click.stop="sendFileFromExplorer(item.path, item.name)"
+                      class="inline-flex items-center gap-1 rounded-full bg-blue-500 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-600"
+                    >
+                      Send
+                    </button>
+                    <button
                       v-if="item.type === 'file' && isDocumentOrImage(item.name)"
                       type="button"
                       @click.stop="openAnnotationModal(item.path)"
@@ -161,6 +170,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     </button>
                   </div>
                 </article>
+                </div>
               </div>
             </div>
           </section>
@@ -466,6 +476,27 @@ document.addEventListener('DOMContentLoaded', () => {
         const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.tif', '.svg', '.webp', '.ico', '.psd', '.ai', '.eps', '.raw', '.cr2', '.nef', '.orf', '.sr2'];
         const ext = fileName.toLowerCase().substring(fileName.lastIndexOf('.'));
         return documentExtensions.includes(ext) || imageExtensions.includes(ext);
+      },
+      async sendFileFromExplorer(filePath, fileName) {
+        try {
+          const result = await window.electronAPI.shareFile(filePath);
+
+          if (result.success) {
+            this.$emit('show-toast', `File "${fileName}" shared! Key: ${result.hash}`);
+            this.$emit('file-shared', {
+              filePath,
+              fileName,
+              hash: result.hash,
+              fileSize: result.fileSize,
+              expiresAt: result.expiresAt
+            });
+          } else {
+            this.$emit('show-toast', `Error sharing file: ${result.error}`);
+          }
+        } catch (error) {
+          console.error('Error sharing file from explorer:', error);
+          this.$emit('show-toast', 'Error sharing file');
+        }
       }
     }
   };
@@ -475,19 +506,16 @@ document.addEventListener('DOMContentLoaded', () => {
       'file-explorer': FileExplorer
     },
     template: `
-      <div class="app-shell">
-        <aside class="app-sidebar hidden lg:flex lg:flex-col gap-6">
+      <div class="min-h-screen bg-slate-100">
+        <div class="app-shell">
+          <aside class="app-sidebar hidden lg:flex lg:flex-col gap-4">
           <div class="s-card p-6 space-y-5">
             <div class="flex items-center gap-4">
-              <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-lg font-semibold text-white">D</div>
+              <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-base font-semibold text-white">AI</div>
               <div>
-                <p class="text-xs uppercase tracking-wide text-slate-500">Data Management Tool</p>
-                <h1 class="text-2xl font-semibold text-slate-900">Quality workspace</h1>
+                <h1 class="text-lg font-semibold text-slate-900">IPTO.AI</h1>
               </div>
             </div>
-            <p class="text-sm text-slate-600">
-              Monitor ingestion, AI-powered scoring, and metadata across your local documents library.
-            </p>
             <div class="flex flex-wrap gap-2">
               <span v-if="appVersion" class="chip">v{{ appVersion }}</span>
               <span :class="['chip', llmReady ? 'bg-emerald-50 text-emerald-600' : '']">LLM · {{ llmReady ? 'Ready' : 'Idle' }}</span>
@@ -495,53 +523,19 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
           </div>
 
-          <div class="s-card p-6 space-y-5">
-            <div>
-              <h2 class="section-title">Quick actions</h2>
-              <p class="section-subtitle">Manage runtime behaviour and updates.</p>
+          <div class="s-card p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-slate-800">Quick actions</h2>
+              <span class="chip text-xs">Runtime</span>
             </div>
-            <div class="grid gap-3">
-              <button type="button" class="nav-pill" @click="checkForUpdates">
-                <span>Check for updates</span>
-                <span v-if="updateInfo" class="badge">Latest: {{ updateInfo.latestVersion }}</span>
+            <div class="grid gap-1.5">
+              <button type="button" class="flex items-center justify-between rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium transition hover:border-slate-300 hover:bg-slate-50" @click="checkForUpdates">
+                <span>Check updates</span>
+                <span v-if="updateInfo" class="chip text-xs">{{ updateInfo.latestVersion }}</span>
               </button>
-              <button type="button" class="nav-pill" :class="{ 'nav-pill--active': paused }" @click="toggleProcessing">
-                <span>{{ paused ? 'Resume processing' : 'Pause processing' }}</span>
+              <button type="button" class="flex items-center justify-between rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium transition hover:border-slate-300 hover:bg-slate-50" :class="{ 'border-slate-900 bg-slate-900 text-white': paused }" @click="toggleProcessing">
+                <span>{{ paused ? 'Resume' : 'Pause' }}</span>
               </button>
-            </div>
-            <div class="border-t border-slate-200/80 pt-4 space-y-3 text-sm text-slate-600">
-              <label class="flex items-center gap-2">
-                <input type="checkbox" class="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900" v-model="respectIdle" @change="applySettings" />
-                Run only when idle
-              </label>
-              <div>
-                <div class="flex items-center justify-between text-xs text-slate-500">
-                  <span>Concurrency</span>
-                  <span class="font-semibold text-slate-700">{{ maxConcurrent }}</span>
-                </div>
-                <input type="range" min="1" max="6" class="mt-2 w-full accent-slate-900" v-model.number="maxConcurrent" @change="applySettings" />
-              </div>
-            </div>
-          </div>
-
-          <div class="s-card p-6 space-y-5">
-            <div>
-              <h2 class="section-title">Snapshot</h2>
-              <p class="section-subtitle">Current throughput and totals.</p>
-            </div>
-            <div class="space-y-4 text-sm">
-              <div class="flex items-center justify-between">
-                <span class="metric-pill">Files processed</span>
-                <span class="text-xl font-semibold text-emerald-600">{{ filesProcessed }}</span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="metric-pill">In queue</span>
-                <span class="text-xl font-semibold text-amber-600">{{ filesInQueue }}</span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="metric-pill">Estimated value</span>
-                <span class="text-xl font-semibold text-slate-900">$ {{ estimatedValue }}</span>
-              </div>
             </div>
           </div>
 
@@ -570,62 +564,35 @@ document.addEventListener('DOMContentLoaded', () => {
               </div>
             </div>
           </div>
-
-          <div class="s-card p-6 space-y-5">
-            <div class="flex items-center justify-between">
-              <div>
-                <h2 class="section-title">Processing queue</h2>
-                <p class="section-subtitle">Fine tune automation and throughput.</p>
-              </div>
-              <button
-                type="button"
-                class="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-slate-400 hover:text-slate-900"
-                @click="toggleProcessing"
-              >
-                {{ paused ? 'Resume' : 'Pause' }}
-              </button>
-            </div>
-            <div class="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-sm text-slate-600">
-              Concurrency: <span class="font-semibold text-slate-800">{{ maxConcurrent }}</span> workers.<br />
-              Idle mode is <span class="font-semibold" :class="respectIdle ? 'text-emerald-600' : 'text-amber-600'">{{ respectIdle ? 'enabled' : 'off' }}</span>.
-            </div>
-          </div>
-
-          <div class="s-card p-6 space-y-5">
-            <div>
-              <h2 class="section-title">Model status</h2>
-              <p class="section-subtitle">Track local model availability.</p>
-            </div>
-            <div class="space-y-4 text-sm">
-              <div class="flex items-center justify-between">
-                <span class="font-medium text-slate-700">LLM</span>
-                <span :class="['badge', modelStatus.llm?.present ? 'badge--success' : '']">{{ modelStatus.llm?.present ? 'Available' : 'Missing' }}</span>
-              </div>
-              <div v-if="modelProgress.llm" class="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                <div class="h-full bg-slate-900 transition-all" :style="{ width: (modelProgress.llm.percent || 0) + '%' }"></div>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="font-medium text-slate-700">VLM</span>
-                <span :class="['badge', modelStatus.vlm?.present ? 'badge--success' : '']">{{ modelStatus.vlm?.present ? 'Available' : 'Missing' }}</span>
-              </div>
-              <div v-if="modelProgress.vlm" class="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                <div class="h-full bg-slate-900 transition-all" :style="{ width: (modelProgress.vlm.percent || 0) + '%' }"></div>
-              </div>
-            </div>
-          </div>
         </aside>
 
-        <main class="app-main">
-          <div class="space-y-6">
-            <div class="s-card p-4">
-              <div class="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  class="tab-button"
-                  :class="{ 'tab-button--active': activeTab === 'overview' }"
+          <main class="app-main">
+            <div class="space-y-6">
+              <div class="s-card p-4">
+                <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="tab-button"
+                :class="{ 'tab-button--active': activeTab === 'overview' }"
                   @click="setActiveTab('overview')"
                 >
                   Overview
+                </button>
+                <button
+                  type="button"
+                  class="tab-button"
+                  :class="{ 'tab-button--active': activeTab === 'activity' }"
+                  @click="setActiveTab('activity')"
+                >
+                  Activity
+                </button>
+                <button
+                  type="button"
+                  class="tab-button"
+                  :class="{ 'tab-button--active': activeTab === 'transfer' }"
+                  @click="setActiveTab('transfer')"
+                >
+                  Transfer
                 </button>
                 <button
                   type="button"
@@ -635,14 +602,40 @@ document.addEventListener('DOMContentLoaded', () => {
                 >
                   Settings
                 </button>
+                </div>
+              </div>
+
+            <div v-if="activeTab === 'overview'" class="space-y-6">
+              <div class="flex gap-4">
+                <div class="flex-1 s-card s-card--dark p-4 text-center">
+                  <div class="space-y-1">
+                    <p class="text-xs uppercase tracking-wide text-white/60">Files processed</p>
+                    <p class="text-2xl font-semibold text-white">{{ filesProcessed }}</p>
+                  </div>
+                </div>
+                <div class="flex-1 s-card s-card--dark p-4 text-center">
+                  <div class="space-y-1">
+                    <p class="text-xs uppercase tracking-wide text-white/60">Total size</p>
+                    <p class="text-2xl font-semibold text-white">{{ formattedProcessedSize }}</p>
+                  </div>
+                </div>
+                <div class="flex-1 s-card s-card--dark p-4 text-center">
+                  <div class="space-y-1">
+                    <p class="text-xs uppercase tracking-wide text-white/60">Projected value</p>
+                    <p class="text-2xl font-semibold text-white">{{ '$' + estimatedValue }}</p>
+                  </div>
+                </div>
+              </div>
+              <div class="s-card">
+                <file-explorer
+                  @folders-updated="handleFoldersUpdated"
+                  @show-toast="showToast"
+                  @file-shared="handleFileShared"
+                />
               </div>
             </div>
 
-            <div v-if="activeTab === 'overview'" class="space-y-6">
-              <div class="s-card p-0">
-                <file-explorer @folders-updated="handleFoldersUpdated" />
-              </div>
-
+            <div v-else-if="activeTab === 'activity'" class="space-y-6">
               <section class="s-card p-6 space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -657,7 +650,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     Clear log
                   </button>
                 </div>
-                <div class="max-h-80 overflow-y-auto space-y-3 pr-2">
+                <div class="max-h-[460px] overflow-y-auto space-y-3 pr-2">
                   <div v-if="!logs.length" class="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-sm text-slate-500">
                     Everything is quiet for now. New activity will appear here.
                   </div>
@@ -675,6 +668,165 @@ document.addEventListener('DOMContentLoaded', () => {
                       <p class="mt-1 text-sm text-slate-700">{{ log.message }}</p>
                     </div>
                   </article>
+                </div>
+              </section>
+            </div>
+
+            <div v-else-if="activeTab === 'transfer'" class="space-y-6">
+              <section class="s-card p-6 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 class="section-title">File Transfer</h3>
+                    <p class="section-subtitle">Share and receive files securely via WebRTC.</p>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span :class="['chip', webrtcConnected ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600']">
+                      {{ webrtcConnected ? 'Connected' : 'Disconnected' }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="grid gap-6 lg:grid-cols-2">
+                  <!-- Share File Section -->
+                  <div class="rounded-2xl border border-slate-200 bg-white/70 p-4 space-y-4">
+                    <h4 class="text-sm font-semibold text-slate-700">Share a File</h4>
+                    <div class="space-y-3">
+                      <button
+                        type="button"
+                        class="w-full rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-6 text-center transition hover:border-slate-400 hover:bg-slate-100/70"
+                        @click="selectFileToShare"
+                      >
+                        <div class="space-y-2">
+                          <div class="mx-auto h-12 w-12 rounded-full bg-slate-200 flex items-center justify-center">
+                            <span class="text-xl">📁</span>
+                          </div>
+                          <p class="text-sm font-medium text-slate-700">Click to select a file</p>
+                          <p class="text-xs text-slate-500">Generate a secure share link</p>
+                        </div>
+                      </button>
+
+                      <div v-if="selectedFile" class="p-3 bg-blue-50 rounded-lg">
+                        <p class="text-sm font-medium text-blue-800">{{ selectedFile.name }}</p>
+                        <p class="text-xs text-blue-600">{{ formatFileSize(selectedFile.size) }}</p>
+                      </div>
+
+                      <button
+                        v-if="selectedFile"
+                        type="button"
+                        class="w-full rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow hover:bg-slate-800"
+                        @click="shareSelectedFile"
+                        :disabled="sharingFile"
+                      >
+                        {{ sharingFile ? 'Sharing...' : 'Share File' }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Receive File Section -->
+                  <div class="rounded-2xl border border-slate-200 bg-white/70 p-4 space-y-4">
+                    <h4 class="text-sm font-semibold text-slate-700">Receive a File</h4>
+                    <div class="space-y-3">
+                      <div>
+                        <label class="block text-xs font-medium text-slate-700 mb-2">Enter Share Key</label>
+                        <input
+                          type="text"
+                          v-model="shareKey"
+                          placeholder="Enter 16-character share key"
+                          class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                          maxlength="16"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        class="w-full rounded-full bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow hover:bg-blue-700"
+                        @click="requestFileByKey"
+                        :disabled="!shareKey || shareKey.length !== 16 || receivingFile"
+                      >
+                        {{ receivingFile ? 'Connecting...' : 'Request File' }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Active Shares -->
+              <section class="s-card p-6 space-y-4">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h3 class="section-title">Active Shares</h3>
+                    <p class="section-subtitle">Files you're currently sharing.</p>
+                  </div>
+                  <button
+                    type="button"
+                    class="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-slate-400 hover:text-slate-900"
+                    @click="refreshActiveShares"
+                  >
+                    Refresh
+                  </button>
+                </div>
+
+                <div class="space-y-3">
+                  <div v-if="!activeShares.length" class="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-sm text-slate-500">
+                    No active shares. Share a file to see it here.
+                  </div>
+
+                  <div
+                    v-for="share in activeShares"
+                    :key="share.hash"
+                    class="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/80 px-4 py-3"
+                  >
+                    <div class="min-w-0 flex-1">
+                      <p class="text-sm font-medium text-slate-800">{{ share.fileName }}</p>
+                      <p class="text-xs text-slate-500">
+                        Key: {{ share.hash }} • {{ formatFileSize(share.fileSize) }} •
+                        {{ share.downloads }}/{{ share.maxDownloads }} downloads
+                      </p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <button
+                        type="button"
+                        class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-200"
+                        @click="copyShareKey(share.hash)"
+                      >
+                        Copy Key
+                      </button>
+                      <button
+                        type="button"
+                        class="rounded-full bg-red-100 px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-200"
+                        @click="stopSharing(share.hash)"
+                      >
+                        Stop
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Transfer Progress -->
+              <section v-if="transfers.length" class="s-card p-6 space-y-4">
+                <h3 class="section-title">Active Transfers</h3>
+                <div class="space-y-3">
+                  <div
+                    v-for="transfer in transfers"
+                    :key="transfer.id"
+                    class="rounded-2xl border border-slate-200 bg-white/80 px-4 py-3"
+                  >
+                    <div class="flex items-center justify-between mb-2">
+                      <p class="text-sm font-medium text-slate-800">{{ transfer.fileName }}</p>
+                      <span class="text-xs text-slate-500">{{ Math.round(transfer.progress) }}%</span>
+                    </div>
+                    <div class="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        class="h-full bg-blue-500 transition-all duration-300"
+                        :style="{ width: transfer.progress + '%' }"
+                      ></div>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-1">
+                      {{ transfer.type === 'send' ? 'Sending' : 'Receiving' }} •
+                      {{ formatFileSize(transfer.transferredBytes) }} / {{ formatFileSize(transfer.totalBytes) }}
+                    </p>
+                  </div>
                 </div>
               </section>
             </div>
@@ -714,13 +866,53 @@ document.addEventListener('DOMContentLoaded', () => {
                     <p v-else-if="!updateInfo" class="text-sm text-slate-500">You are on the latest known version.</p>
                   </div>
 
-                  <div class="rounded-2xl border border-slate-200 bg-white/70 p-4 space-y-3">
-                    <h4 class="text-sm font-semibold text-slate-700">Processing configuration</h4>
-                    <ul class="space-y-2 text-sm text-slate-600">
-                      <li>Concurrency: <span class="font-semibold text-slate-900">{{ maxConcurrent }}</span></li>
-                      <li>Respect idle: <span class="font-semibold" :class="respectIdle ? 'text-emerald-600' : 'text-amber-600'">{{ respectIdle ? 'enabled' : 'disabled' }}</span></li>
-                      <li>Auto-update: <span class="font-semibold" :class="autoUpdateEnabled ? 'text-emerald-600' : 'text-amber-600'">{{ autoUpdateEnabled ? 'enabled' : 'disabled' }}</span></li>
-                    </ul>
+                  <div class="rounded-2xl border border-slate-200 bg-white/70 p-4 space-y-4">
+                    <h4 class="text-sm font-semibold text-slate-700">Queue settings</h4>
+                    <label class="flex items-center gap-2 text-sm text-slate-600">
+                      <input type="checkbox" class="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900" v-model="respectIdle" @change="applySettings" />
+                      Run only when idle
+                    </label>
+                    <label class="flex items-center gap-2 text-sm text-slate-600">
+                      <input type="checkbox" class="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900" v-model="autoUpdateEnabled" @change="applySettings" />
+                      Enable auto updates
+                    </label>
+                    <div>
+                      <div class="flex items-center justify-between text-xs text-slate-500">
+                        <span>Concurrency</span>
+                        <span class="font-semibold text-slate-700">{{ maxConcurrent }}</span>
+                      </div>
+                      <input type="range" min="1" max="6" class="mt-2 w-full accent-slate-900" v-model.number="maxConcurrent" @change="applySettings" />
+                    </div>
+                    <div class="flex items-center justify-between">
+                      <span class="text-sm text-slate-600">Processing</span>
+                      <button
+                        type="button"
+                        class="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-slate-400 hover:text-slate-900"
+                        @click="toggleProcessing"
+                      >
+                        {{ paused ? 'Resume' : 'Pause' }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="rounded-2xl border border-slate-200 bg-white/70 p-4 space-y-4">
+                    <h4 class="text-sm font-semibold text-slate-700">Model status</h4>
+                    <div class="space-y-4 text-sm">
+                      <div class="flex items-center justify-between">
+                        <span class="font-medium text-slate-700">LLM</span>
+                        <span :class="['badge', modelStatus.llm?.present ? 'badge--success' : '']">{{ modelStatus.llm?.present ? 'Available' : 'Missing' }}</span>
+                      </div>
+                      <div v-if="modelProgress.llm" class="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                        <div class="h-full bg-slate-900 transition-all" :style="{ width: (modelProgress.llm.percent || 0) + '%' }"></div>
+                      </div>
+                      <div class="flex items-center justify-between">
+                        <span class="font-medium text-slate-700">VLM</span>
+                        <span :class="['badge', modelStatus.vlm?.present ? 'badge--success' : '']">{{ modelStatus.vlm?.present ? 'Available' : 'Missing' }}</span>
+                      </div>
+                      <div v-if="modelProgress.vlm" class="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                        <div class="h-full bg-slate-900 transition-all" :style="{ width: (modelProgress.vlm.percent || 0) + '%' }"></div>
+                      </div>
+                    </div>
                   </div>
 
                   <div class="rounded-2xl border border-slate-200 bg-white/70 p-4 space-y-3 lg:col-span-2">
@@ -736,8 +928,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
               </section>
             </div>
-          </div>
-        </main>
+            </div>
+          </main>
+        </div>
       </div>
 
       <div v-if="toastMessage" class="fixed bottom-6 right-6 z-50">
@@ -751,6 +944,7 @@ document.addEventListener('DOMContentLoaded', () => {
         filesProcessed: 0,
         filesInQueue: 0,
         estimatedValue: '0',
+        totalProcessedSize: 0,
         cpuUsage: 0,
         memoryUsage: '0/0',
         logs: [],
@@ -768,7 +962,15 @@ document.addEventListener('DOMContentLoaded', () => {
         updateReady: false,
         toastTimeout: null,
         watchedFolders: [],
-        activeTab: 'overview'
+        activeTab: 'overview',
+        // WebRTC File Transfer
+        webrtcConnected: false,
+        selectedFile: null,
+        shareKey: '',
+        sharingFile: false,
+        receivingFile: false,
+        activeShares: [],
+        transfers: []
       };
     },
     computed: {
@@ -785,6 +987,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const total = parseFloat(parts[1]);
         if (!used || !total) return '0%';
         return `${Math.min(100, Math.round((used / total) * 100))}%`;
+      },
+      formattedProcessedSize() {
+        return this.totalProcessedSize ? this.formatBytes(this.totalProcessedSize) : '0 B';
       }
     },
     async mounted() {
@@ -803,6 +1008,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const models = await window.electronAPI.getModelStatus();
       if (models && models.success) this.modelStatus = models.status || {};
+
+      // Setup WebRTC event listeners
+      this.setupWebRTCEventListeners();
     },
     methods: {
       showToast(message) {
@@ -860,6 +1068,12 @@ document.addEventListener('DOMContentLoaded', () => {
       },
       handleFoldersUpdated(folders) {
         this.watchedFolders = folders;
+      },
+      handleFileShared(fileInfo) {
+        // Add the shared file to active shares if needed
+        this.refreshActiveShares();
+        // Switch to Transfer tab to show the shared file
+        this.activeTab = 'transfer';
       },
       async loadInitialData() {
         try {
@@ -920,6 +1134,23 @@ document.addEventListener('DOMContentLoaded', () => {
             return 'text-slate-500';
         }
       },
+      formatBytes(bytes) {
+        if (!bytes || bytes <= 0) return '0 B';
+        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        const exponent = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+        const value = bytes / Math.pow(1024, exponent);
+        return `${value.toFixed(value >= 100 || exponent === 0 ? 0 : 2)} ${units[exponent]}`;
+      },
+      async updateProcessedTotals(filePath) {
+        try {
+          const response = await window.electronAPI.getFileMetadata(filePath);
+          if (response && response.success && response.metadata && typeof response.metadata.size === 'number') {
+            this.totalProcessedSize += response.metadata.size;
+          }
+        } catch (error) {
+          console.error('Failed to update processed totals:', error);
+        }
+      },
       handleRealTimeUpdate(payload) {
         try {
           switch (payload.eventType) {
@@ -965,6 +1196,7 @@ document.addEventListener('DOMContentLoaded', () => {
               const valueIncrease = Math.round(payload.data.qualityScore * 100);
               const numericValue = parseInt(this.estimatedValue.replace(/,/g, ''), 10) || 0;
               this.estimatedValue = (numericValue + valueIncrease).toLocaleString();
+              this.updateProcessedTotals(payload.data.filePath);
               break;
             case 'file-result':
               this.logs.unshift({
@@ -1082,6 +1314,182 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (error) {
           console.error('Error handling real-time update:', error);
         }
+      },
+
+      // WebRTC File Transfer Methods
+      async selectFileToShare() {
+        try {
+          const result = await window.electronAPI.selectFileToShare();
+          if (result.success) {
+            this.selectedFile = result.file;
+            console.log('File selected:', this.selectedFile);
+          }
+        } catch (error) {
+          console.error('Error selecting file:', error);
+          this.showToast('Error selecting file');
+        }
+      },
+
+      async shareSelectedFile() {
+        if (!this.selectedFile) return;
+
+        try {
+          this.sharingFile = true;
+          const result = await window.electronAPI.shareFile(this.selectedFile.path);
+
+          if (result.success) {
+            this.showToast(`File shared! Key: ${result.hash}`);
+            this.selectedFile = null;
+            await this.refreshActiveShares();
+          } else {
+            this.showToast('Error sharing file: ' + result.error);
+          }
+        } catch (error) {
+          console.error('Error sharing file:', error);
+          this.showToast('Error sharing file');
+        } finally {
+          this.sharingFile = false;
+        }
+      },
+
+      async requestFileByKey() {
+        if (!this.shareKey || this.shareKey.length !== 16) return;
+
+        try {
+          this.receivingFile = true;
+          const result = await window.electronAPI.requestFile(this.shareKey);
+
+          if (result.success) {
+            this.showToast('File request sent! Waiting for connection...');
+            this.shareKey = '';
+          } else {
+            this.showToast('Error requesting file: ' + result.error);
+          }
+        } catch (error) {
+          console.error('Error requesting file:', error);
+          this.showToast('Error requesting file');
+        } finally {
+          this.receivingFile = false;
+        }
+      },
+
+      async refreshActiveShares() {
+        try {
+          const result = await window.electronAPI.getActiveShares();
+          if (result.success) {
+            this.activeShares = result.shares;
+          }
+        } catch (error) {
+          console.error('Error refreshing active shares:', error);
+        }
+      },
+
+      async copyShareKey(hash) {
+        try {
+          await navigator.clipboard.writeText(hash);
+          this.showToast('Share key copied to clipboard!');
+        } catch (error) {
+          // Fallback for older browsers
+          const textArea = document.createElement('textarea');
+          textArea.value = hash;
+          document.body.appendChild(textArea);
+          textArea.select();
+          document.execCommand('copy');
+          document.body.removeChild(textArea);
+          this.showToast('Share key copied to clipboard!');
+        }
+      },
+
+      async stopSharing(hash) {
+        try {
+          const result = await window.electronAPI.stopSharing(hash);
+          if (result.success) {
+            this.showToast('Sharing stopped');
+            await this.refreshActiveShares();
+          } else {
+            this.showToast('Error stopping share: ' + result.error);
+          }
+        } catch (error) {
+          console.error('Error stopping share:', error);
+          this.showToast('Error stopping share');
+        }
+      },
+
+      // Setup WebRTC event listeners for real-time updates
+      setupWebRTCEventListeners() {
+        // File sharing events
+        window.electronAPI.onWebRTCFileShared((event, data) => {
+          this.showToast(`File shared: ${data.fileName}`);
+          this.refreshActiveShares();
+        });
+
+        // File received events
+        window.electronAPI.onWebRTCFileReceived((event, data) => {
+          this.showToast(`File received: ${data.fileName}`);
+        });
+
+        // Transfer progress events
+        window.electronAPI.onWebRTCTransferProgress((event, data) => {
+          const existingTransfer = this.transfers.find(t => t.id === data.transferId);
+          if (existingTransfer) {
+            existingTransfer.progress = data.progress;
+            existingTransfer.transferredBytes = data.sentChunks ?
+              (data.sentChunks / data.totalChunks) * existingTransfer.totalBytes :
+              (data.receivedChunks / data.totalChunks) * existingTransfer.totalBytes;
+          } else {
+            // Add new transfer to list
+            this.transfers.push({
+              id: data.transferId,
+              fileName: data.fileName || 'Unknown File',
+              type: data.sentChunks ? 'send' : 'receive',
+              progress: data.progress,
+              totalBytes: data.totalBytes || 0,
+              transferredBytes: data.sentChunks ?
+                (data.sentChunks / data.totalChunks) * (data.totalBytes || 0) :
+                (data.receivedChunks / data.totalChunks) * (data.totalBytes || 0),
+              status: 'active'
+            });
+          }
+        });
+
+        // Transfer completion events
+        window.electronAPI.onWebRTCTransferComplete((event, data) => {
+          const transfer = this.transfers.find(t => t.id === data.transferId);
+          if (transfer) {
+            transfer.status = 'completed';
+            transfer.progress = 100;
+          }
+          this.showToast('File transfer completed');
+        });
+
+        // Transfer error events
+        window.electronAPI.onWebRTCTransferError((event, data) => {
+          const transfer = this.transfers.find(t => t.id === data.transferId);
+          if (transfer) {
+            transfer.status = 'error';
+          }
+          this.showToast(`Transfer error: ${data.error}`);
+        });
+
+        // Connection state change events
+        window.electronAPI.onWebRTCConnectionStateChange((event, data) => {
+          if (data.state === 'connected') {
+            this.webrtcConnected = true;
+            this.showToast('WebRTC connection established');
+          } else if (data.state === 'failed' || data.state === 'closed') {
+            this.webrtcConnected = false;
+            this.showToast('WebRTC connection lost');
+          }
+        });
+      },
+
+      // Format file size for display
+      formatFileSize(bytes) {
+        if (!bytes || bytes === 0) return '0 B';
+        const k = 1024;
+        const sizes = ['B', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
       }
     }
   };

@@ -1,14 +1,21 @@
 {
-  "appId": "com.example.dmt",
-  "productName": "Data Management Tool",
+  "appId": "com.ipto.dmt",
+  "productName": "IPTO.AI Data Management Tool",
+  "copyright": "Copyright © 2024 IPTO.AI",
   "directories": {
-    "output": "dist"
+    "output": "dist",
+    "buildResources": "build"
   },
   "files": [
     "src/**/*",
     "models/**/*",
     "!node_modules/node-llama-cpp/bin/**/*",
-    "!node_modules/node-llama-cpp/dist/bin/**/*"
+    "!node_modules/node-llama-cpp/dist/bin/**/*",
+    "!**/*.{md,txt,log}",
+    "!**/test/**/*",
+    "!**/tests/**/*",
+    "!**/*.test.js",
+    "!**/*.spec.js"
   ],
   "asar": true,
   "asarUnpack": [
@@ -23,15 +30,130 @@
       "filter": ["**/*"]
     }
   ],
+  "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+  "compression": "maximum",
   "win": {
-    "target": "nsis"
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64", "ia32", "arm64"]
+      },
+      {
+        "target": "portable",
+        "arch": ["x64", "ia32", "arm64"]
+      },
+      {
+        "target": "zip",
+        "arch": ["x64", "ia32", "arm64"]
+      }
+    ],
+    "icon": "build/icon.ico",
+    "publisherName": "IPTO.AI",
+    "verifyUpdateCodeSignature": false,
+    "requestedExecutionLevel": "asInvoker"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "IPTO.AI DMT",
+    "include": "build/installer.nsh"
+  },
+  "portable": {
+    "artifactName": "${productName}-${version}-portable-${arch}.${ext}"
   },
   "mac": {
     "category": "public.app-category.utilities",
-    "target": "dmg"
+    "target": [
+      {
+        "target": "dmg",
+        "arch": ["x64", "arm64", "universal"]
+      },
+      {
+        "target": "zip",
+        "arch": ["x64", "arm64", "universal"]
+      },
+      {
+        "target": "pkg",
+        "arch": ["x64", "arm64", "universal"]
+      }
+    ],
+    "icon": "build/icon.icns",
+    "hardenedRuntime": true,
+    "gatekeeperAssess": false,
+    "entitlements": "build/entitlements.mac.plist",
+    "entitlementsInherit": "build/entitlements.mac.plist"
+  },
+  "dmg": {
+    "title": "${productName} ${version}",
+    "icon": "build/icon.icns",
+    "background": "build/background.png",
+    "contents": [
+      {
+        "x": 130,
+        "y": 220
+      },
+      {
+        "x": 410,
+        "y": 220,
+        "type": "link",
+        "path": "/Applications"
+      }
+    ],
+    "window": {
+      "width": 540,
+      "height": 380
+    }
   },
   "linux": {
-    "target": "AppImage",
-    "category": "Utility"
+    "target": [
+      {
+        "target": "AppImage",
+        "arch": ["x64", "arm64", "armv7l"]
+      },
+      {
+        "target": "snap",
+        "arch": ["x64", "arm64"]
+      },
+      {
+        "target": "deb",
+        "arch": ["x64", "arm64", "armv7l"]
+      },
+      {
+        "target": "rpm",
+        "arch": ["x64", "arm64", "armv7l"]
+      },
+      {
+        "target": "tar.gz",
+        "arch": ["x64", "arm64", "armv7l"]
+      }
+    ],
+    "icon": "build/",
+    "category": "Utility",
+    "desktop": {
+      "Name": "IPTO.AI Data Management Tool",
+      "Comment": "Process local files using local LLMs and VLMs",
+      "Keywords": "AI;LLM;VLM;Data;Files;Processing;"
+    },
+    "synopsis": "AI-powered data management and file processing tool"
+  },
+  "snap": {
+    "summary": "AI-powered data management tool",
+    "description": "Process and manage local files using local Large Language Models (LLMs) and Vision Language Models (VLMs).",
+    "grade": "stable",
+    "confinement": "strict",
+    "plugs": [
+      "default",
+      "home",
+      "removable-media",
+      "network",
+      "network-bind"
+    ]
+  },
+  "publish": {
+    "provider": "github",
+    "owner": "ipto-ai",
+    "repo": "ipto-dmt"
   }
 }

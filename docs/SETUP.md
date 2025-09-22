@@ -150,7 +150,7 @@ Create a `.env` file in the project root with the following variables:
 LLM_MODEL_PATH=./models/llama-model.gguf
 
 # Path to VLM model file
-VLM_MODEL_PATH=./models/vlm-model.gguf
+VLM_MODEL_PATH=./models/vlm/LFM2-VL-450M.Q2_K.gguf
 
 # Database path
 DATABASE_PATH=./data/dmt.db
