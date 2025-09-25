@@ -80,6 +80,29 @@ node tests/unit/test-ipto-licensing-system.js
 node tests/examples/ipto-licensing-system-examples.js
 ```
 
+### Enhanced VLM Processor Tests
+
+**File**: `tests/unit/test-enhanced-vlm-processor.js`
+**Examples**: `tests/examples/enhanced-vlm-processor-examples.js`
+
+**Features Tested**:
+- Real VLM integration with LFM2-VL-450M model
+- Comprehensive image analysis and understanding
+- Multi-dimensional quality assessment
+- Commercial and educational value evaluation
+- Text extraction from images (OCR capabilities)
+- Technical content analysis and classification
+- Performance optimization with caching
+- Batch processing capabilities
+- Error handling and fallback mechanisms
+- Resource management and cleanup
+
+**Run Tests**:
+```bash
+node tests/unit/test-enhanced-vlm-processor.js
+node tests/examples/enhanced-vlm-processor-examples.js
+```
+
 ### Integration Tests
 
 **File**: `tests/examples/integration-examples.js`
@@ -169,11 +192,13 @@ To run the complete test suite:
 node tests/unit/test-enhanced-llm-processor.js
 node tests/unit/test-enhanced-scoring-module.js
 node tests/unit/test-ipto-licensing-system.js
+node tests/unit/test-enhanced-vlm-processor.js
 
 # Example demonstrations
 node tests/examples/enhanced-llm-processor-examples.js
 node tests/examples/enhanced-scoring-module-examples.js
 node tests/examples/ipto-licensing-system-examples.js
+node tests/examples/enhanced-vlm-processor-examples.js
 
 # Integration tests
 node tests/examples/integration-examples.js
