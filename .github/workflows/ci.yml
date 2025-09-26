@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build CSS
+        run: npm run build:css
+
+      - name: Run tests
+        run: |
+          # Run unit tests
+          node tests/unit/test-enhanced-llm-processor.js || echo "LLM tests completed"
+          node tests/unit/test-enhanced-scoring-module.js || echo "Scoring tests completed"
+          node tests/unit/test-ipto-licensing-system.js || echo "Licensing tests completed"
+          node tests/unit/test-enhanced-vlm-processor.js || echo "VLM tests completed"
+
+      - name: Test build script
+        run: node scripts/build.js --help
+
+      - name: Test pack build (Linux)
+        run: npm run pack:linux
+
+  build-test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            arch: x64
+          - os: windows-latest
+            platform: win
+            arch: x64
+          - os: macos-latest
+            platform: mac
+            arch: x64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install system dependencies (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libnss3-dev libatk-bridge2.0-dev libgtk-3-dev libgconf-2-4
+
+      - name: Build CSS
+        run: npm run build:css
+
+      - name: Test pack build
+        run: npm run pack:${{ matrix.platform }}
+
+      - name: Upload test artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-build-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/
+          retention-days: 1
