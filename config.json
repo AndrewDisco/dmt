@@ -9,5 +9,16 @@
     "respectIdle": true,
     "autoUpdateEnabled": true,
     "processingPaused": false
+  },
+  "deviceId": "auto-generated-on-first-run",
+  "api": {
+    "baseUrl": "https://api.ipto.ai",
+    "timeout": 30000
+  },
+  "auth": {
+    "userId": null,
+    "email": null,
+    "subscriptionTier": "free",
+    "lastSync": null
   }
 }

@@ -670,6 +670,9 @@ video {
 .scrollbar-thumb-slate-300::-webkit-scrollbar-thumb:hover {
     background-color: rgb(148 163 184);
   }
+.visible {
+  visibility: visible;
+}
 .fixed {
   position: fixed;
 }

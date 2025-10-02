@@ -1,0 +1,24 @@
+{
+  "api": {
+    "baseUrl": "https://api.ipto.ai",
+    "timeout": 30000
+  },
+  "app": {
+    "name": "IPTO.AI",
+    "environment": "production",
+    "logLevel": "info"
+  },
+  "features": {
+    "telemetry": true,
+    "autoUpdate": true,
+    "webrtcSharing": true,
+    "cloudSync": true,
+    "offlineMode": true
+  },
+  "stripe": {
+    "priceProMonthly": "price_1QI2OsK3GQKNcRz47pLRlSEW",
+    "priceProYearly": "price_1QI2OsK3GQKNcRz4C5rZ8r6n",
+    "priceEnterpriseMonthly": "price_1QI2OsK3GQKNcRz4DxYuv8Tm",
+    "priceEnterpriseYearly": "price_1QI2OsK3GQKNcRz4FqWxT9Yn"
+  }
+}

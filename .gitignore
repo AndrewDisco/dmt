@@ -23,3 +23,10 @@
 package-lock.json
 /data/
 /dist/
+
+# Environment files
+.env
+.env.local
+
+# Build configuration (generated during build)
+# Keep build-config.*.json but ignore build-config.json (generated)

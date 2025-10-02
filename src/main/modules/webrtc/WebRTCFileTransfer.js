@@ -12,20 +12,64 @@ class WebRTCFileTransfer extends EventEmitter {
     this.pendingTransfers = new Map(); // transferId -> transfer info
     this.chunkSize = 64 * 1024; // 64KB chunks
 
-    // STUN/TURN configuration (dummy for now)
-    this.rtcConfig = {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        // Dummy TURN server - replace with actual credentials
-        {
-          urls: 'turn:your-turn-server.com:3478',
-          username: 'dummy-username',
-          credential: 'dummy-password'
+    // Will be populated from API
+    this.rtcConfig = null;
+    this.credentialsExpiry = null;
+  }
+
+  // Get ICE configuration (STUN/TURN) from API with caching
+  async getICEConfiguration() {
+    const { getApiClient } = require('../api/ApiClient');
+    const { getAuthService } = require('../auth/AuthService');
+
+    try {
+      // Check cache
+      if (this.rtcConfig && this.credentialsExpiry && Date.now() < this.credentialsExpiry) {
+        return this.rtcConfig;
+      }
+
+      const authService = getAuthService();
+      const isAuthenticated = await authService.getAuthStatus();
+
+      if (isAuthenticated.isAuthenticated) {
+        // Fetch real credentials from API
+        const apiClient = getApiClient();
+        const response = await apiClient.get('/api/v1/stun-turn/config');
+
+        if (response.success) {
+          this.rtcConfig = {
+            iceServers: response.ice_servers,
+            iceCandidatePoolSize: 10
+          };
+          this.credentialsExpiry = new Date(response.expires_at).getTime();
+
+          console.log('Fetched STUN/TURN credentials from API');
+          return this.rtcConfig;
         }
-      ],
-      iceCandidatePoolSize: 10
-    };
+      }
+
+      // Fallback to public STUN only
+      console.log('Using fallback STUN configuration');
+      this.rtcConfig = {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' }
+        ],
+        iceCandidatePoolSize: 10
+      };
+
+      return this.rtcConfig;
+    } catch (error) {
+      console.error('Error fetching ICE configuration:', error);
+
+      // Return public STUN as fallback
+      return {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' }
+        ],
+        iceCandidatePoolSize: 10
+      };
+    }
   }
 
   // Generate a unique hash for file sharing
@@ -115,7 +159,8 @@ class WebRTCFileTransfer extends EventEmitter {
   // Create peer connection for file transfer
   async createPeerConnection(hash, isInitiator = false) {
     try {
-      const pc = new RTCPeerConnection(this.rtcConfig);
+      const rtcConfig = await this.getICEConfiguration();
+      const pc = new RTCPeerConnection(rtcConfig);
       const connectionId = crypto.randomUUID();
 
       // Setup data channel for file transfer

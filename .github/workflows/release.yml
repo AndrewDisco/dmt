@@ -9,11 +9,22 @@ on:
         description: 'Version to release (e.g., v1.0.0)'
         required: true
         type: string
+      environment:
+        description: 'Build environment (production, staging, development)'
+        required: true
+        type: choice
+        options:
+          - production
+          - staging
+          - development
+        default: 'production'
 
 env:
   FORCE_COLOR: 1
   ELECTRON_CACHE: ~/.cache/electron
   ELECTRON_BUILDER_CACHE: ~/.cache/electron-builder
+  # Default to production for release events
+  BUILD_ENV: ${{ github.event.inputs.environment || 'production' }}
 
 jobs:
   build-windows:
@@ -34,11 +45,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Prepare build configuration
+        run: node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
+        shell: bash
+
       - name: Build CSS
         run: npm run build:css
 
       - name: Build Windows ${{ matrix.arch }}
-        run: npm run build:win-${{ matrix.arch }}
+        run: npx electron-builder --win --${{ matrix.arch }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -69,18 +84,21 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Prepare build configuration
+        run: node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
+
       - name: Build CSS
         run: npm run build:css
 
       - name: Import Code-Signing Certificates
-        if: env.CSC_LINK != ''
+        if: secrets.CSC_LINK != ''
         uses: apple-actions/import-codesign-certs@v2
         with:
           p12-file-base64: ${{ secrets.CSC_LINK }}
           p12-password: ${{ secrets.CSC_KEY_PASSWORD }}
 
       - name: Build macOS ${{ matrix.arch }}
-        run: npm run build:mac-${{ matrix.arch }}
+        run: npx electron-builder --mac --${{ matrix.arch }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -144,18 +162,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Prepare build configuration
+        run: node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
+
       - name: Build CSS
         run: npm run build:css
 
       - name: Build Linux ${{ matrix.arch }}
-        run: |
-          if [ "${{ matrix.arch }}" = "x64" ]; then
-            npm run build:linux-x64
-          elif [ "${{ matrix.arch }}" = "arm64" ]; then
-            npm run build:linux-arm64
-          else
-            npm run build:linux-armv7l
-          fi
+        run: npx electron-builder --linux --${{ matrix.arch }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -198,9 +212,15 @@ jobs:
           echo "Release assets:"
           ls -la release-assets/
 
+          # Create build metadata
+          echo "Build Environment: ${{ env.BUILD_ENV }}" > release-assets/BUILD_INFO.txt
+          echo "Build Date: $(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> release-assets/BUILD_INFO.txt
+          echo "Git Commit: ${{ github.sha }}" >> release-assets/BUILD_INFO.txt
+          echo "Git Ref: ${{ github.ref }}" >> release-assets/BUILD_INFO.txt
+
           # Create checksums
           cd release-assets
-          sha256sum * > CHECKSUMS.txt
+          sha256sum * | grep -v CHECKSUMS.txt | grep -v BUILD_INFO.txt > CHECKSUMS.txt
           cd ..
 
       - name: Get release info
@@ -242,4 +262,5 @@ jobs:
           name: release-summary
           path: |
             release-assets/CHECKSUMS.txt
+            release-assets/BUILD_INFO.txt
           retention-days: 90

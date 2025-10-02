@@ -299,6 +299,85 @@ class IPTOLicensingSystem extends EventEmitter {
     }
   }
 
+  // Cloud sync methods
+
+  // Register license globally (requires authentication + Pro subscription for Gold/Platinum)
+  async registerLicenseGlobally(license, options = {}) {
+    const { getApiClient } = require('../api/ApiClient');
+    const { getAuthService } = require('../auth/AuthService');
+
+    try {
+      const authService = getAuthService();
+      await authService.requireAuth();
+
+      // Check subscription tier for Gold/Platinum
+      if (license.licenseTier === 'Gold' || license.licenseTier === 'Platinum') {
+        await authService.requireSubscription('pro');
+      }
+
+      const apiClient = getApiClient();
+      const response = await apiClient.post('/api/v1/licenses/register', {
+        license_data: license,
+        options
+      });
+
+      if (response.success) {
+        this.emit('license-registered-globally', {
+          licenseId: license.licenseId,
+          globalLicenseId: response.global_license_id
+        });
+      }
+
+      return response;
+    } catch (error) {
+      console.error('Error registering license globally:', error);
+      return { success: false, error: error.message };
+    }
+  }
+
+  // Sync licenses from cloud (requires authentication)
+  async syncLicenses() {
+    const { getApiClient } = require('../api/ApiClient');
+    const { getAuthService } = require('../auth/AuthService');
+
+    try {
+      const authService = getAuthService();
+      await authService.requireAuth();
+
+      const apiClient = getApiClient();
+      const response = await apiClient.get('/api/v1/licenses');
+
+      if (response.success) {
+        this.emit('licenses-synced', {
+          count: response.licenses.length
+        });
+        return response;
+      }
+
+      return { success: false, error: 'Failed to sync licenses' };
+    } catch (error) {
+      console.error('Error syncing licenses:', error);
+      return { success: false, error: error.message };
+    }
+  }
+
+  // Verify license online (public endpoint, no auth required)
+  async verifyLicenseOnline(licenseId, fileHash) {
+    const { getApiClient } = require('../api/ApiClient');
+
+    try {
+      const apiClient = getApiClient();
+      const response = await apiClient.post(`/api/v1/licenses/${licenseId}/verify`, {
+        file_hash: fileHash
+      });
+
+      return response;
+    } catch (error) {
+      console.error('Error verifying license online:', error);
+      return { success: false, error: error.message };
+    }
+  }
+
   // Helper methods
 
   determineLicenseTier(valueScore) {

@@ -1,0 +1,28 @@
+{
+  "api": {
+    "baseUrl": "http://localhost:8000",
+    "timeout": 30000
+  },
+  "app": {
+    "name": "IPTO.AI (Dev)",
+    "environment": "development",
+    "logLevel": "debug"
+  },
+  "features": {
+    "telemetry": false,
+    "autoUpdate": false,
+    "webrtcSharing": true,
+    "cloudSync": true,
+    "offlineMode": true
+  },
+  "stripe": {
+    "priceProMonthly": "price_test_pro_monthly",
+    "priceProYearly": "price_test_pro_yearly",
+    "priceEnterpriseMonthly": "price_test_enterprise_monthly",
+    "priceEnterpriseYearly": "price_test_enterprise_yearly"
+  },
+  "development": {
+    "autoOpenDevTools": true,
+    "skipModelDownload": false
+  }
+}

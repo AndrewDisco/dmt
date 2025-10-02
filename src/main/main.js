@@ -9,6 +9,17 @@ const os = require('os');
 let autoUpdaterRef = null;
 const { fetchBootstrapInfo, isUpdateAvailable } = require('./modules/network/BootstrapService');
 const { ensureModels, modelExists } = require('./modules/models/ModelManager');
+const { getAppConfig } = require('./modules/config/AppConfig');
+
+// Initialize configuration early
+const appConfig = getAppConfig();
+
+// Print configuration summary in development mode
+if (appConfig.isDevelopment()) {
+  console.log('\n');
+  appConfig.printSummary();
+  console.log('\n');
+}
 
 // LLM instance
 let llamaInstance = null;
@@ -482,6 +493,93 @@ ipcMain.handle('subscribe-to-processing-updates', async (event) => {
   }
 });
 
+// Authentication IPC Handlers
+ipcMain.handle('auth:request-magic-link', async (event, email) => {
+  const { getAuthService } = require('./modules/auth/AuthService');
+  const authService = getAuthService();
+  return await authService.requestMagicLink(email);
+});
+
+ipcMain.handle('auth:verify-token', async (event, token) => {
+  const { getAuthService } = require('./modules/auth/AuthService');
+  const authService = getAuthService();
+  return await authService.verifyMagicLink(token);
+});
+
+ipcMain.handle('auth:logout', async () => {
+  const { getAuthService } = require('./modules/auth/AuthService');
+  const authService = getAuthService();
+  return await authService.logout();
+});
+
+ipcMain.handle('auth:get-status', async () => {
+  const { getAuthService } = require('./modules/auth/AuthService');
+  const authService = getAuthService();
+  return await authService.getAuthStatus();
+});
+
+// License IPC Handlers
+ipcMain.handle('license:register-globally', async (event, licenseData, options) => {
+  try {
+    if (!orchestrator || !orchestrator.licensingSystem) {
+      return { success: false, error: 'Licensing system not initialized' };
+    }
+    return await orchestrator.licensingSystem.registerLicenseGlobally(licenseData, options);
+  } catch (error) {
+    console.error('Error registering license globally:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('license:sync', async () => {
+  try {
+    if (!orchestrator || !orchestrator.licensingSystem) {
+      return { success: false, error: 'Licensing system not initialized' };
+    }
+    return await orchestrator.licensingSystem.syncLicenses();
+  } catch (error) {
+    console.error('Error syncing licenses:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('license:verify-online', async (event, licenseId, fileHash) => {
+  try {
+    if (!orchestrator || !orchestrator.licensingSystem) {
+      return { success: false, error: 'Licensing system not initialized' };
+    }
+    return await orchestrator.licensingSystem.verifyLicenseOnline(licenseId, fileHash);
+  } catch (error) {
+    console.error('Error verifying license online:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+// Billing IPC Handlers
+ipcMain.handle('billing:get-subscription', async () => {
+  const { getBillingService } = require('./modules/billing/BillingService');
+  const billingService = getBillingService();
+  return await billingService.getSubscription();
+});
+
+ipcMain.handle('billing:upgrade-pro-monthly', async () => {
+  const { getBillingService } = require('./modules/billing/BillingService');
+  const billingService = getBillingService();
+  return await billingService.upgradeToProMonthly();
+});
+
+ipcMain.handle('billing:upgrade-pro-yearly', async () => {
+  const { getBillingService } = require('./modules/billing/BillingService');
+  const billingService = getBillingService();
+  return await billingService.upgradeToProYearly();
+});
+
+ipcMain.handle('billing:open-portal', async () => {
+  const { getBillingService } = require('./modules/billing/BillingService');
+  const billingService = getBillingService();
+  return await billingService.openCustomerPortal();
+});
+
 // WebRTC File Transfer handlers
 ipcMain.handle('select-file-to-share', async () => {
   try {
@@ -729,6 +827,91 @@ function sendRealTimeUpdate(eventType, data) {
   }
 }
 
+// Register deep link protocol (configurable, default: ipto://)
+const deepLinkProtocol = appConfig.get('deepLink.protocol') || 'ipto';
+if (process.defaultApp) {
+  if (process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient(deepLinkProtocol, process.execPath, [path.resolve(process.argv[1])]);
+  }
+} else {
+  app.setAsDefaultProtocolClient(deepLinkProtocol);
+}
+
+// Handle deep links (macOS/Linux)
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  handleDeepLink(url);
+});
+
+// Handle deep links (Windows)
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (event, commandLine, workingDirectory) => {
+    // Someone tried to run a second instance, focus our window
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+
+    // Handle deep link from command line (Windows)
+    const url = commandLine.find((arg) => arg.startsWith('ipto://'));
+    if (url) {
+      handleDeepLink(url);
+    }
+  });
+}
+
+// Deep link handler
+function handleDeepLink(url) {
+  console.log('Deep link received:', url);
+
+  try {
+    const parsedUrl = new URL(url);
+    const path = parsedUrl.pathname;
+    const params = Object.fromEntries(parsedUrl.searchParams);
+
+    // Handle auth verification: ipto://auth/verify?token=...
+    if (path === '//auth/verify' || path === '/auth/verify') {
+      const token = params.token;
+      if (token) {
+        const { getAuthService } = require('./modules/auth/AuthService');
+        const authService = getAuthService();
+        authService.verifyMagicLink(token).then((result) => {
+          if (mainWindow) {
+            mainWindow.webContents.send('auth-verified', result);
+          }
+        });
+      }
+    }
+
+    // Handle billing success: ipto://billing/success
+    else if (path === '//billing/success' || path === '/billing/success') {
+      const { getBillingService } = require('./modules/billing/BillingService');
+      const billingService = getBillingService();
+      billingService.handleCheckoutSuccess(params.session_id).then((result) => {
+        if (mainWindow) {
+          mainWindow.webContents.send('checkout-success', result);
+        }
+      });
+    }
+
+    // Handle billing cancel: ipto://billing/cancel
+    else if (path === '//billing/cancel' || path === '/billing/cancel') {
+      const { getBillingService } = require('./modules/billing/BillingService');
+      const billingService = getBillingService();
+      billingService.handleCheckoutCancel().then((result) => {
+        if (mainWindow) {
+          mainWindow.webContents.send('checkout-cancelled', result);
+        }
+      });
+    }
+  } catch (error) {
+    console.error('Error handling deep link:', error);
+  }
+}
+
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
@@ -794,6 +977,18 @@ app.on('ready', async () => {
   }
 
   orchestrator = new MainOrchestrator({ powerMonitor });
+
+  // Initialize StatsService for telemetry
+  try {
+    const { getStatsService } = require('./modules/stats/StatsService');
+    const statsService = getStatsService();
+    statsService.trackAppEvent('app_start', {
+      version: require('../../package.json').version,
+      platform: process.platform
+    });
+  } catch (err) {
+    console.error('Failed to initialize StatsService:', err);
+  }
 
   if (initialConfig.settings) {
     if (typeof initialConfig.settings.respectIdle === 'boolean') {
@@ -868,6 +1063,18 @@ app.on('activate', () => {
 
 // Clean up when the app is quitting
 app.on('before-quit', async () => {
+  // Track app stop
+  try {
+    const { getStatsService } = require('./modules/stats/StatsService');
+    const statsService = getStatsService();
+    statsService.trackAppEvent('app_stop');
+    // Submit any pending stats before quitting
+    await statsService.submitUsageStats();
+    await statsService.submitErrors();
+  } catch (err) {
+    console.error('Error tracking app stop:', err);
+  }
+
   if (orchestrator) {
     await orchestrator.dispose();
   }
