@@ -25,7 +25,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '18'
-          cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
@@ -74,7 +73,14 @@ jobs:
           lfs: true
           fetch-depth: 0
 
-
+      - name: Debug - List package files
+        run: |
+          echo "Checking for package files..."
+          ls -la package*.json 2>/dev/null || dir package*.json 2>/dev/null || echo "No package files found!"
+          echo "---"
+          echo "Git status:"
+          git status
+        shell: bash
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
