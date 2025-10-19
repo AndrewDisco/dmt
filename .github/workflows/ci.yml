@@ -122,14 +122,12 @@ jobs:
           Write-Host "  package.json: $pkgSize bytes"
           Write-Host "  package-lock.json: $lockSize bytes"
 
-          Write-Host "Clearing npm cache..."
-          npm cache clean --force
-
-          Write-Host "Removing node_modules if exists..."
-          Remove-Item -Recurse -Force node_modules -ErrorAction SilentlyContinue
+          Write-Host "Checking for BOM or hidden characters..."
+          $bytes = [System.IO.File]::ReadAllBytes("package-lock.json")
+          Write-Host "  First 4 bytes: $($bytes[0..3] -join ',')"
 
           Write-Host "Installing dependencies with npm install..."
-          npm install --no-save --prefer-offline=false
+          npm install
           if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
 
       - name: Install dependencies (Unix)
