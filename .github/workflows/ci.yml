@@ -116,6 +116,13 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
+          Write-Host "Current working directory: $PWD"
+          Write-Host "Listing all files in current directory:"
+          Get-ChildItem | Format-Table -AutoSize
+          Write-Host "---"
+          Write-Host "Checking package-lock.json content (first 5 lines):"
+          Get-Content package-lock.json -Head 5
+          Write-Host "---"
           Write-Host "Installing dependencies with npm ci..."
           npm ci
           if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
