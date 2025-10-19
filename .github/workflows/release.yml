@@ -40,15 +40,16 @@ jobs:
           fetch-depth: 0
 
       - name: Debug - List package files
+        shell: pwsh
         run: |
-          echo "Checking for package files..."
-          ls -la package*.json || echo "No package files found!"
-          echo "---"
-          echo "Git status:"
+          Write-Host "Checking for package files..."
+          Get-ChildItem -Filter "package*.json" | Format-Table -AutoSize
+          Write-Host "---"
+          Write-Host "Git status:"
           git status
-          echo "---"
-          echo "All files in root:"
-          ls -la
+          Write-Host "---"
+          Write-Host "Directory contents:"
+          Get-ChildItem | Format-Table -AutoSize
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -57,17 +58,33 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci
+        shell: pwsh
+        run: |
+          Write-Host "Installing dependencies with npm ci..."
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
 
       - name: Prepare build configuration
-        run: node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
-        shell: bash
+        shell: pwsh
+        run: |
+          Write-Host "Preparing build configuration for: ${{ env.BUILD_ENV }}"
+          node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
+          if ($LASTEXITCODE -ne 0) { throw "Build config preparation failed" }
+          Write-Host "Configuration prepared successfully"
 
       - name: Build CSS
-        run: npm run build:css
+        shell: pwsh
+        run: |
+          Write-Host "Building CSS..."
+          npm run build:css
+          if ($LASTEXITCODE -ne 0) { throw "CSS build failed" }
 
       - name: Build Windows ${{ matrix.arch }}
-        run: npx electron-builder --win --${{ matrix.arch }}
+        shell: pwsh
+        run: |
+          Write-Host "Building for Windows ${{ matrix.arch }}..."
+          npx electron-builder --win --${{ matrix.arch }}
+          if ($LASTEXITCODE -ne 0) { throw "Electron builder failed" }
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
