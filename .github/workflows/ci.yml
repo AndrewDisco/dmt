@@ -73,14 +73,29 @@ jobs:
           lfs: true
           fetch-depth: 0
 
-      - name: Debug - List package files
+      - name: Debug - List package files (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          Write-Host "Checking for package files..."
+          Get-ChildItem -Filter "package*.json" | Format-Table -AutoSize
+          Write-Host "---"
+          Write-Host "Current directory: $PWD"
+          Write-Host "---"
+          Write-Host "Git status:"
+          git status
+
+      - name: Debug - List package files (Unix)
+        if: matrix.os != 'windows-latest'
+        shell: bash
         run: |
           echo "Checking for package files..."
-          ls -la package*.json 2>/dev/null || dir package*.json 2>/dev/null || echo "No package files found!"
+          ls -la package*.json
+          echo "---"
+          echo "Current directory: $(pwd)"
           echo "---"
           echo "Git status:"
           git status
-        shell: bash
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -97,14 +112,17 @@ jobs:
         if: matrix.os == 'macos-latest'
         run: pip install setuptools
 
-      - name: Install dependencies
+      - name: Install dependencies (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
         run: |
-          echo "Current directory: $(pwd)"
-          echo "Package files:"
-          ls -la package*.json 2>/dev/null || dir package*.json 2>/dev/null || echo "No package files!"
-          echo "Running npm ci..."
+          Write-Host "Installing dependencies with npm ci..."
           npm ci
-        shell: bash
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
+
+      - name: Install dependencies (Unix)
+        if: matrix.os != 'windows-latest'
+        run: npm ci
 
       - name: Install system dependencies (Linux)
         if: matrix.os == 'ubuntu-latest'
@@ -112,14 +130,40 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libnss3-dev libatk-bridge2.0-dev libgtk-3-dev libgbm1 libxkbcommon0
 
-      - name: Prepare build configuration
-        run: node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
-        shell: bash
+      - name: Prepare build configuration (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          Write-Host "Preparing build configuration for: ${{ env.BUILD_ENV }}"
+          node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
+          if ($LASTEXITCODE -ne 0) { throw "Build config preparation failed" }
 
-      - name: Build CSS
+      - name: Prepare build configuration (Unix)
+        if: matrix.os != 'windows-latest'
+        run: node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
+
+      - name: Build CSS (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          Write-Host "Building CSS..."
+          npm run build:css
+          if ($LASTEXITCODE -ne 0) { throw "CSS build failed" }
+
+      - name: Build CSS (Unix)
+        if: matrix.os != 'windows-latest'
         run: npm run build:css
 
-      - name: Test pack build
+      - name: Test pack build (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          Write-Host "Testing pack build for Windows..."
+          npm run pack:${{ matrix.platform }}
+          if ($LASTEXITCODE -ne 0) { throw "Pack build failed" }
+
+      - name: Test pack build (Unix)
+        if: matrix.os != 'windows-latest'
         run: npm run pack:${{ matrix.platform }}
 
       - name: Upload test artifacts
