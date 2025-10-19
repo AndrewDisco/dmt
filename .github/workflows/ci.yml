@@ -116,14 +116,21 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          Write-Host "Installing dependencies..."
-          Write-Host "Attempting npm ci first..."
-          npm ci
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "npm ci failed, trying npm install as fallback..."
-            npm install
-            if ($LASTEXITCODE -ne 0) { throw "npm install also failed" }
-          }
+          Write-Host "Checking file integrity..."
+          $pkgSize = (Get-Item package.json).Length
+          $lockSize = (Get-Item package-lock.json).Length
+          Write-Host "  package.json: $pkgSize bytes"
+          Write-Host "  package-lock.json: $lockSize bytes"
+
+          Write-Host "Clearing npm cache..."
+          npm cache clean --force
+
+          Write-Host "Removing node_modules if exists..."
+          Remove-Item -Recurse -Force node_modules -ErrorAction SilentlyContinue
+
+          Write-Host "Installing dependencies with npm install..."
+          npm install --no-save --prefer-offline=false
+          if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
 
       - name: Install dependencies (Unix)
         if: matrix.os != 'windows-latest'
