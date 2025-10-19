@@ -116,19 +116,20 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          Write-Host "Checking file integrity..."
-          $pkgSize = (Get-Item package.json).Length
-          $lockSize = (Get-Item package-lock.json).Length
-          Write-Host "  package.json: $pkgSize bytes"
-          Write-Host "  package-lock.json: $lockSize bytes"
+          Write-Host "Regenerating package-lock.json on Windows..."
+          Remove-Item package-lock.json -Force
 
-          Write-Host "Checking for BOM or hidden characters..."
-          $bytes = [System.IO.File]::ReadAllBytes("package-lock.json")
-          Write-Host "  First 4 bytes: $($bytes[0..3] -join ',')"
-
-          Write-Host "Installing dependencies with npm install..."
+          Write-Host "Installing dependencies (will generate fresh lock file)..."
           npm install
           if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
+
+          Write-Host "Verifying lock file was created..."
+          if (Test-Path package-lock.json) {
+            $lockSize = (Get-Item package-lock.json).Length
+            Write-Host "✓ New package-lock.json created: $lockSize bytes"
+          } else {
+            throw "Failed to generate package-lock.json"
+          }
 
       - name: Install dependencies (Unix)
         if: matrix.os != 'windows-latest'

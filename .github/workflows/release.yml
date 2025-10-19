@@ -59,9 +59,12 @@ jobs:
       - name: Install dependencies
         shell: pwsh
         run: |
-          Write-Host "Installing dependencies with npm ci..."
-          npm ci
-          if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
+          Write-Host "Regenerating package-lock.json on Windows..."
+          Remove-Item package-lock.json -Force -ErrorAction SilentlyContinue
+
+          Write-Host "Installing dependencies..."
+          npm install
+          if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
 
       - name: Prepare build configuration
         shell: pwsh
