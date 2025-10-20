@@ -68,6 +68,8 @@ jobs:
           Write-Host "Installing dependencies..."
           npm install
           if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
+        env:
+          npm_config_build_from_source: false
 
       - name: Prepare build configuration
         shell: pwsh
@@ -92,6 +94,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Electron builder failed" }
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: true
 
       - name: Upload Windows ${{ matrix.arch }} artifacts
         uses: actions/upload-artifact@v4

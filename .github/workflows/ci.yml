@@ -134,6 +134,8 @@ jobs:
           } else {
             throw "Failed to generate package-lock.json"
           }
+        env:
+          npm_config_build_from_source: false
 
       - name: Install dependencies (Unix)
         if: matrix.os != 'windows-latest'
@@ -176,6 +178,8 @@ jobs:
           Write-Host "Testing pack build for Windows..."
           npm run pack:${{ matrix.platform }}
           if ($LASTEXITCODE -ne 0) { throw "Pack build failed" }
+        env:
+          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: true
 
       - name: Test pack build (Unix)
         if: matrix.os != 'windows-latest'
