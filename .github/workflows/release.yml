@@ -56,6 +56,9 @@ jobs:
         with:
           node-version: '18'
 
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
       - name: Install dependencies
         shell: pwsh
         run: |
