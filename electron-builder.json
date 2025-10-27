@@ -8,7 +8,6 @@
   },
   "files": [
     "src/**/*",
-    "models/**/*",
     "!node_modules/node-llama-cpp/bin/**/*",
     "!node_modules/node-llama-cpp/dist/bin/**/*",
     "!**/*.{md,txt,log}",
@@ -20,15 +19,7 @@
   "asar": true,
   "asarUnpack": [
     "node_modules/node-llama-cpp/bin/**/*",
-    "node_modules/node-llama-cpp/dist/bin/**/*",
-    "models/**/*"
-  ],
-  "extraResources": [
-    {
-      "from": "models/",
-      "to": "models/",
-      "filter": ["**/*"]
-    }
+    "node_modules/node-llama-cpp/dist/bin/**/*"
   ],
   "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
   "compression": "maximum",
@@ -36,22 +27,24 @@
     "target": [
       {
         "target": "nsis",
-        "arch": ["x64", "ia32", "arm64"]
+        "arch": ["x64"]
       },
       {
         "target": "portable",
-        "arch": ["x64", "ia32", "arm64"]
+        "arch": ["x64"]
       },
       {
         "target": "zip",
-        "arch": ["x64", "ia32", "arm64"]
+        "arch": ["x64"]
       }
     ],
     "icon": "build/icon.ico",
     "publisherName": "IPTO.AI",
     "verifyUpdateCodeSignature": false,
-    "requestedExecutionLevel": "asInvoker"
+    "requestedExecutionLevel": "asInvoker",
+    "sign": null
   },
+  "npmRebuild": false,
   "nsis": {
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,

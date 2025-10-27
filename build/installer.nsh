@@ -3,7 +3,7 @@
 ; Set installation directory permissions
 !macro customInstall
   ; Ensure the installation directory has proper permissions
-  AccessControl::GrantOnFile "$INSTDIR" "(BU)" "GenericRead + GenericExecute"
+  ; AccessControl::GrantOnFile "$INSTDIR" "(BU)" "GenericRead + GenericExecute"
 
   ; Create necessary data directories
   CreateDirectory "$APPDATA\IPTO.AI\DMT"
@@ -11,7 +11,7 @@
   CreateDirectory "$APPDATA\IPTO.AI\DMT\models"
 
   ; Set data directory permissions
-  AccessControl::GrantOnFile "$APPDATA\IPTO.AI\DMT" "(BU)" "FullAccess"
+  ; AccessControl::GrantOnFile "$APPDATA\IPTO.AI\DMT" "(BU)" "FullAccess"
 !macroend
 
 ; Custom uninstall cleanup
