@@ -36,6 +36,9 @@ let webrtcFileTransfer = null;
 // Main window reference
 let mainWindow = null;
 
+// Flag to track if app is actually quitting vs just minimizing to tray
+let isQuitting = false;
+
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (require('electron-squirrel-startup')) {
   app.quit();
@@ -67,6 +70,12 @@ const createWindow = () => {
   
   // Handle window close event
   mainWindow.on('close', (event) => {
+    // If app is quitting, allow the window to close
+    if (isQuitting) {
+      return;
+    }
+
+    // Otherwise, minimize to tray instead of quitting
     const platform = os.platform();
 
     if (platform === 'linux') {
@@ -1063,6 +1072,9 @@ app.on('activate', () => {
 
 // Clean up when the app is quitting
 app.on('before-quit', async () => {
+  // Set flag to allow window to close
+  isQuitting = true;
+
   // Track app stop
   try {
     const { getStatsService } = require('./modules/stats/StatsService');

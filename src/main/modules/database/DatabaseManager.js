@@ -47,21 +47,35 @@ class DatabaseManager {
   initialize() {
     try {
       const dbPath = getDatabasePath();
-      
+      console.log(`Initializing database at: ${dbPath}`);
+
       // Ensure the directory exists
       const dbDir = path.dirname(dbPath);
       if (!fs.existsSync(dbDir)) {
+        console.log(`Creating database directory: ${dbDir}`);
         fs.mkdirSync(dbDir, { recursive: true });
+        console.log(`Database directory created successfully`);
+      } else {
+        console.log(`Database directory already exists: ${dbDir}`);
       }
-      
-      this.db = new sqlite3.Database(dbPath);
-      
-      // Create tables and apply migrations
+
+      // Create/open database
+      this.db = new sqlite3.Database(dbPath, (err) => {
+        if (err) {
+          console.error('Error opening database:', err);
+          throw err;
+        }
+        console.log('Database connection established');
+      });
+
+      // Create tables and apply migrations synchronously
       this.db.serialize(() => {
+        console.log('Running database schema creation and migrations...');
         this.createTables();
         this.applyMigrations();
+        console.log('Database schema and migrations completed');
       });
-      
+
       console.log(`Database initialized successfully at ${dbPath}`);
       return this.db;
     } catch (error) {
@@ -179,6 +193,7 @@ class DatabaseManager {
     try {
       console.log('Applying database migrations...');
 
+      // Run migrations synchronously within serialize
       // Migration 1: Enhanced quality metrics tables
       this.applyMigration_v1_1_EnhancedMetrics();
 
@@ -188,7 +203,7 @@ class DatabaseManager {
       // Migration 3: File value rating tables
       this.applyMigration_v1_3_ValueRating();
 
-      console.log('Database migrations applied successfully');
+      console.log('Database migrations queued successfully');
     } catch (error) {
       console.error('Error applying database migrations:', error);
       throw error;
@@ -197,14 +212,11 @@ class DatabaseManager {
 
   // Migration v1.1: Enhanced Quality Metrics
   applyMigration_v1_1_EnhancedMetrics() {
-    // Check if migration already applied
-    this.db.get(`SELECT COUNT(*) as count FROM sqlite_master WHERE type='table' AND name='text_quality_metrics'`, (err, row) => {
-      if (!err && row.count === 0) {
-        console.log('Applying migration v1.1: Enhanced Quality Metrics...');
+    console.log('Applying migration v1.1: Enhanced Quality Metrics...');
 
-        // Text quality metrics table
-        this.db.run(`
-          CREATE TABLE text_quality_metrics (
+    // Text quality metrics table
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS text_quality_metrics (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             file_id INTEGER REFERENCES files(id),
 
@@ -249,9 +261,9 @@ class DatabaseManager {
           )
         `);
 
-        // Performance metrics table
-        this.db.run(`
-          CREATE TABLE performance_metrics (
+    // Performance metrics table
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS performance_metrics (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             file_id INTEGER REFERENCES files(id),
             processing_stage TEXT, -- 'parsing', 'llm-analysis', 'vlm-analysis', 'scoring', 'licensing'
@@ -264,24 +276,20 @@ class DatabaseManager {
           )
         `);
 
-        // Record migration
-        this.db.run(`
-          INSERT INTO migrations (version, description, applied_at)
-          VALUES ('1.1', 'Enhanced Quality Metrics Tables', datetime('now'))
-        `);
-      }
-    });
+    // Record migration (only if not already recorded)
+    this.db.run(`
+      INSERT OR IGNORE INTO migrations (version, description, applied_at)
+      VALUES ('1.1', 'Enhanced Quality Metrics Tables', datetime('now'))
+    `);
   }
 
   // Migration v1.2: IPTO Licensing System
   applyMigration_v1_2_IPTOLicensing() {
-    this.db.get(`SELECT COUNT(*) as count FROM sqlite_master WHERE type='table' AND name='ipto_licenses'`, (err, row) => {
-      if (!err && row.count === 0) {
-        console.log('Applying migration v1.2: IPTO Licensing System...');
+    console.log('Applying migration v1.2: IPTO Licensing System...');
 
-        // IPTO licenses table
-        this.db.run(`
-          CREATE TABLE ipto_licenses (
+    // IPTO licenses table
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS ipto_licenses (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             license_id TEXT UNIQUE NOT NULL,
             file_id INTEGER REFERENCES files(id),
@@ -346,9 +354,9 @@ class DatabaseManager {
           )
         `);
 
-        // License transfers table
-        this.db.run(`
-          CREATE TABLE license_transfers (
+    // License transfers table
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS license_transfers (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             license_id TEXT REFERENCES ipto_licenses(license_id),
             transfer_id TEXT UNIQUE NOT NULL,
@@ -364,9 +372,9 @@ class DatabaseManager {
           )
         `);
 
-        // License usage log table
-        this.db.run(`
-          CREATE TABLE license_usage_log (
+    // License usage log table
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS license_usage_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             license_id TEXT REFERENCES ipto_licenses(license_id),
             usage_type TEXT NOT NULL, -- 'view', 'download', 'modify', 'distribute', 'commercial-use'
@@ -381,9 +389,9 @@ class DatabaseManager {
           )
         `);
 
-        // License revocations table
-        this.db.run(`
-          CREATE TABLE license_revocations (
+    // License revocations table
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS license_revocations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             license_id TEXT REFERENCES ipto_licenses(license_id),
             revocation_id TEXT UNIQUE NOT NULL,
@@ -395,31 +403,27 @@ class DatabaseManager {
           )
         `);
 
-        // Create indexes for performance
-        this.db.run(`CREATE INDEX idx_ipto_licenses_file_id ON ipto_licenses(file_id)`);
-        this.db.run(`CREATE INDEX idx_ipto_licenses_tier ON ipto_licenses(license_tier)`);
-        this.db.run(`CREATE INDEX idx_ipto_licenses_value_score ON ipto_licenses(value_score)`);
-        this.db.run(`CREATE INDEX idx_license_usage_log_license_id ON license_usage_log(license_id)`);
-        this.db.run(`CREATE INDEX idx_license_usage_log_timestamp ON license_usage_log(timestamp)`);
+    // Create indexes for performance
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_ipto_licenses_file_id ON ipto_licenses(file_id)`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_ipto_licenses_tier ON ipto_licenses(license_tier)`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_ipto_licenses_value_score ON ipto_licenses(value_score)`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_license_usage_log_license_id ON license_usage_log(license_id)`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_license_usage_log_timestamp ON license_usage_log(timestamp)`);
 
-        // Record migration
-        this.db.run(`
-          INSERT INTO migrations (version, description, applied_at)
-          VALUES ('1.2', 'IPTO Licensing System Tables', datetime('now'))
-        `);
-      }
-    });
+    // Record migration (only if not already recorded)
+    this.db.run(`
+      INSERT OR IGNORE INTO migrations (version, description, applied_at)
+      VALUES ('1.2', 'IPTO Licensing System Tables', datetime('now'))
+    `);
   }
 
   // Migration v1.3: File Value Rating System
   applyMigration_v1_3_ValueRating() {
-    this.db.get(`SELECT COUNT(*) as count FROM sqlite_master WHERE type='table' AND name='file_value_ratings'`, (err, row) => {
-      if (!err && row.count === 0) {
-        console.log('Applying migration v1.3: File Value Rating System...');
+    console.log('Applying migration v1.3: File Value Rating System...');
 
-        // File value ratings table
-        this.db.run(`
-          CREATE TABLE file_value_ratings (
+    // File value ratings table
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS file_value_ratings (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             file_id INTEGER REFERENCES files(id),
 
@@ -469,9 +473,9 @@ class DatabaseManager {
           )
         `);
 
-        // Content fingerprints for rarity assessment
-        this.db.run(`
-          CREATE TABLE content_fingerprints (
+    // Content fingerprints for rarity assessment
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS content_fingerprints (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             content_hash TEXT UNIQUE NOT NULL,
             content_type TEXT,
@@ -483,9 +487,9 @@ class DatabaseManager {
           )
         `);
 
-        // Market indicators for commercial value assessment
-        this.db.run(`
-          CREATE TABLE market_indicators (
+    // Market indicators for commercial value assessment
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS market_indicators (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             content_category TEXT, -- 'code', 'documentation', 'research', 'creative', 'business'
             subcategory TEXT,
@@ -499,9 +503,9 @@ class DatabaseManager {
           )
         `);
 
-        // Value assessment history for tracking changes over time
-        this.db.run(`
-          CREATE TABLE value_assessment_history (
+    // Value assessment history for tracking changes over time
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS value_assessment_history (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             file_id INTEGER REFERENCES files(id),
             previous_value REAL,
@@ -513,20 +517,18 @@ class DatabaseManager {
           )
         `);
 
-        // Create indexes for performance
-        this.db.run(`CREATE INDEX idx_file_value_ratings_file_id ON file_value_ratings(file_id)`);
-        this.db.run(`CREATE INDEX idx_file_value_ratings_overall_value ON file_value_ratings(overall_value)`);
-        this.db.run(`CREATE INDEX idx_file_value_ratings_tier ON file_value_ratings(value_tier)`);
-        this.db.run(`CREATE INDEX idx_content_fingerprints_hash ON content_fingerprints(content_hash)`);
-        this.db.run(`CREATE INDEX idx_market_indicators_category ON market_indicators(content_category)`);
+    // Create indexes for performance
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_file_value_ratings_file_id ON file_value_ratings(file_id)`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_file_value_ratings_overall_value ON file_value_ratings(overall_value)`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_file_value_ratings_tier ON file_value_ratings(value_tier)`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_content_fingerprints_hash ON content_fingerprints(content_hash)`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_market_indicators_category ON market_indicators(content_category)`);
 
-        // Record migration
-        this.db.run(`
-          INSERT INTO migrations (version, description, applied_at)
-          VALUES ('1.3', 'File Value Rating System Tables', datetime('now'))
-        `);
-      }
-    });
+    // Record migration (only if not already recorded)
+    this.db.run(`
+      INSERT OR IGNORE INTO migrations (version, description, applied_at)
+      VALUES ('1.3', 'File Value Rating System Tables', datetime('now'))
+    `);
   }
 
   // Add file to database
