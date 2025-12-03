@@ -108,6 +108,14 @@
         "arch": ["x64", "arm64"]
       },
       {
+        "target": "rpm",
+        "arch": ["x64", "arm64"]
+      },
+      {
+        "target": "snap",
+        "arch": ["x64"]
+      },
+      {
         "target": "tar.gz",
         "arch": ["x64", "arm64"]
       }
@@ -120,6 +128,12 @@
       "Keywords": "AI;LLM;VLM;Data;Files;Processing;"
     },
     "synopsis": "AI-powered data management and file processing tool"
+  },
+  "snap": {
+    "summary": "AI-powered local file processing tool",
+    "description": "Process and manage local files using Large Language Models (LLMs) and Vision Language Models (VLMs). All processing happens locally for privacy.",
+    "grade": "stable",
+    "confinement": "classic"
   },
   "publish": {
     "provider": "github",

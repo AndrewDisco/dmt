@@ -53,7 +53,9 @@ jobs:
             libnss3-dev libatk-bridge2.0-dev libgtk-3-dev \
             libdrm2 libxss1 libasound2-dev libxtst6 libxrandr2 \
             libpangocairo-1.0-0 libgtk-3-0 libgbm1 libxkbcommon0 \
-            libxdamage1 libxfixes3 libcups2 rpm fakeroot dpkg
+            libxdamage1 libxfixes3 libcups2 \
+            rpm fakeroot dpkg snapd
+          sudo snap install snapcraft --classic
 
       - name: Install Wine (for Windows cross-compilation)
         if: inputs.platforms == 'all' || inputs.platforms == 'windows'
@@ -65,10 +67,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Prepare build
+        run: |
+          node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
+          npm run build:css
+
       - name: Build Linux
         if: inputs.platforms == 'all' || inputs.platforms == 'linux'
         run: |
-          node scripts/build-cross.js --platform linux --arch x64 --env ${{ env.BUILD_ENV }} --skip-deps
+          node scripts/build-cross.js --platform linux --arch x64 --env ${{ env.BUILD_ENV }} --skip-deps --skip-css
           node scripts/build-cross.js --platform linux --arch arm64 --env ${{ env.BUILD_ENV }} --skip-deps --skip-css
         env:
           ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: true
@@ -98,6 +105,7 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/*.AppImage
+            dist/*.snap
             dist/*.tar.gz
           retention-days: 3
           if-no-files-found: ignore
