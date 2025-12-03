@@ -2,7 +2,7 @@
 <html>
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com; connect-src 'self' data:; img-src 'self' data: https:;" />
+    <!-- CSP is set via headers in main.js for better security control -->
     <title>Data Management Tool</title>
     <link rel="stylesheet" href="dist/dist.css" />
     <link rel="stylesheet" href="custom.css" />
@@ -10,6 +10,7 @@
   </head>
   <body>
     <div id="app"></div>
+    <script src="components/FileExplorer.js"></script>
     <script src="renderer.js"></script>
   </body>
 </html>

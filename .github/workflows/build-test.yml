@@ -1,0 +1,125 @@
+name: Build Test (Cross-Compilation)
+
+# Quick cross-compilation testing from a single Linux runner
+# Use release.yml for production builds with proper code signing
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: 'Platforms to build'
+        required: true
+        type: choice
+        options:
+          - all
+          - linux
+          - windows
+          - macos
+        default: 'linux'
+      environment:
+        description: 'Build environment'
+        required: true
+        type: choice
+        options:
+          - development
+          - staging
+          - production
+        default: 'development'
+
+env:
+  FORCE_COLOR: 1
+  NODE_VERSION: '18'
+  BUILD_ENV: ${{ github.event.inputs.environment }}
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libnss3-dev libatk-bridge2.0-dev libgtk-3-dev \
+            libdrm2 libxss1 libasound2-dev libxtst6 libxrandr2 \
+            libpangocairo-1.0-0 libgtk-3-0 libgbm1 libxkbcommon0 \
+            libxdamage1 libxfixes3 libcups2 rpm fakeroot dpkg
+
+      - name: Install Wine (for Windows cross-compilation)
+        if: inputs.platforms == 'all' || inputs.platforms == 'windows'
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y wine64 wine32
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Linux
+        if: inputs.platforms == 'all' || inputs.platforms == 'linux'
+        run: |
+          node scripts/build-cross.js --platform linux --arch x64 --env ${{ env.BUILD_ENV }} --skip-deps
+          node scripts/build-cross.js --platform linux --arch arm64 --env ${{ env.BUILD_ENV }} --skip-deps --skip-css
+        env:
+          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: true
+
+      - name: Build Windows (cross-compile)
+        if: inputs.platforms == 'all' || inputs.platforms == 'windows'
+        run: node scripts/build-cross.js --platform win --arch x64 --env ${{ env.BUILD_ENV }} --skip-deps --skip-css
+        env:
+          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: true
+
+      - name: Build macOS (unsigned, cross-compile)
+        if: inputs.platforms == 'all' || inputs.platforms == 'macos'
+        run: node scripts/build-cross.js --platform mac --arch x64 --env ${{ env.BUILD_ENV }} --skip-deps --skip-css
+        env:
+          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: true
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: List artifacts
+        run: node scripts/build-cross.js --list
+
+      - name: Upload Linux artifacts
+        if: inputs.platforms == 'all' || inputs.platforms == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-builds
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+            dist/*.tar.gz
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Upload Windows artifacts
+        if: inputs.platforms == 'all' || inputs.platforms == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-builds
+          path: |
+            dist/*.exe
+            dist/*-win*.zip
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Upload macOS artifacts
+        if: inputs.platforms == 'all' || inputs.platforms == 'macos'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-builds
+          path: |
+            dist/*.dmg
+            dist/*-mac*.zip
+          retention-days: 3
+          if-no-files-found: ignore

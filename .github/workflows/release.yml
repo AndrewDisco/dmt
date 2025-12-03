@@ -10,7 +10,7 @@ on:
         required: true
         type: string
       environment:
-        description: 'Build environment (production, staging, development)'
+        description: 'Build environment'
         required: true
         type: choice
         options:
@@ -21,89 +21,97 @@ on:
 
 env:
   FORCE_COLOR: 1
-  ELECTRON_CACHE: ~/.cache/electron
-  ELECTRON_BUILDER_CACHE: ~/.cache/electron-builder
-  # Default to production for release events
   BUILD_ENV: ${{ github.event.inputs.environment || 'production' }}
+  NODE_VERSION: '18'
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  # ============================================
+  # Linux Builds
+  # ============================================
+  build-linux:
+    runs-on: ubuntu-22.04
     strategy:
+      fail-fast: false
       matrix:
-        arch: [x64, ia32, arm64]
+        arch: [x64, arm64]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           lfs: true
-          fetch-depth: 0
-
-      - name: Debug - List package files
-        shell: pwsh
-        run: |
-          Write-Host "Checking for package files..."
-          Get-ChildItem -Filter "package*.json" | Format-Table -AutoSize
-          Write-Host "---"
-          Write-Host "Git status:"
-          git status
-          Write-Host "---"
-          Write-Host "Directory contents:"
-          Get-ChildItem | Format-Table -AutoSize
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libnss3-dev libatk-bridge2.0-dev libgtk-3-dev \
+            libdrm2 libxss1 libasound2-dev libxtst6 libxrandr2 \
+            libpangocairo-1.0-0 libgtk-3-0 libgbm1 libxkbcommon0 \
+            libxdamage1 libxfixes3 libcups2 rpm fakeroot dpkg
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Linux ${{ matrix.arch }}
+        run: node scripts/build-cross.js --platform linux --arch ${{ matrix.arch }} --env ${{ env.BUILD_ENV }} --skip-deps
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+            dist/*.tar.gz
+          retention-days: 5
+
+  # ============================================
+  # Windows Builds
+  # ============================================
+  build-windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Add Windows SDK
-        shell: pwsh
-        run: |
-          Write-Host "Installing Windows SDK..."
-          choco install windows-sdk-10-version-2004-all -y
-          if ($LASTEXITCODE -ne 0) { Write-Warning "Windows SDK installation failed, but continuing..." }
-
       - name: Install dependencies
         shell: pwsh
         run: |
-          Write-Host "Regenerating package-lock.json on Windows..."
           Remove-Item package-lock.json -Force -ErrorAction SilentlyContinue
-
-          Write-Host "Installing dependencies..."
           npm install
-          if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
         env:
           npm_config_build_from_source: false
 
-      - name: Prepare build configuration
-        shell: pwsh
-        run: |
-          Write-Host "Preparing build configuration for: ${{ env.BUILD_ENV }}"
-          node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
-          if ($LASTEXITCODE -ne 0) { throw "Build config preparation failed" }
-          Write-Host "Configuration prepared successfully"
-
-      - name: Build CSS
-        shell: pwsh
-        run: |
-          Write-Host "Building CSS..."
-          npm run build:css
-          if ($LASTEXITCODE -ne 0) { throw "CSS build failed" }
-
       - name: Build Windows ${{ matrix.arch }}
         shell: pwsh
-        run: |
-          Write-Host "Building for Windows ${{ matrix.arch }}..."
-          npx electron-builder --win --${{ matrix.arch }}
-          if ($LASTEXITCODE -ne 0) { throw "Electron builder failed" }
+        run: node scripts/build-cross.js --platform win --arch ${{ matrix.arch }} --env ${{ env.BUILD_ENV }} --skip-deps
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: true
 
-      - name: Upload Windows ${{ matrix.arch }} artifacts
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.arch }}
@@ -112,9 +120,13 @@ jobs:
             dist/*.zip
           retention-days: 5
 
+  # ============================================
+  # macOS Builds (with code signing)
+  # ============================================
   build-macos:
     runs-on: macos-latest
     strategy:
+      fail-fast: false
       matrix:
         arch: [x64, arm64]
     steps:
@@ -122,19 +134,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: true
-          fetch-depth: 0
-
-      - name: Debug - List package files
-        run: |
-          echo "Checking for package files..."
-          ls -la package*.json || echo "No package files found!"
-          echo "Git tracked files:"
-          git ls-files | grep package
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -147,14 +152,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Prepare build configuration
-        run: node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
-
-      - name: Build CSS
-        run: npm run build:css
-
       - name: Import Code-Signing Certificates
-        if: ${{ env.CSC_LINK != '' }}
+        if: env.CSC_LINK != ''
         uses: apple-actions/import-codesign-certs@v2
         with:
           p12-file-base64: ${{ secrets.CSC_LINK }}
@@ -163,7 +162,7 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
 
       - name: Build macOS ${{ matrix.arch }}
-        run: npx electron-builder --mac --${{ matrix.arch }}
+        run: node scripts/build-cross.js --platform mac --arch ${{ matrix.arch }} --env ${{ env.BUILD_ENV }} --skip-deps
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -172,7 +171,7 @@ jobs:
           APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
-      - name: Upload macOS ${{ matrix.arch }} artifacts
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}
@@ -181,164 +180,80 @@ jobs:
             dist/*.zip
           retention-days: 5
 
-  build-linux:
-    runs-on: ubuntu-20.04
-    strategy:
-      matrix:
-        include:
-          - arch: x64
-            targets: "deb rpm AppImage tar.gz"
-          - arch: arm64
-            targets: "deb rpm AppImage tar.gz"
-          - arch: armv7l
-            targets: "deb rpm AppImage tar.gz"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          lfs: true
-          fetch-depth: 0
-
-      - name: Debug - List package files
-        run: |
-          echo "Checking for package files..."
-          ls -la package*.json || echo "No package files found!"
-          echo "Git tracked files:"
-          git ls-files | grep package
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '18'
-
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libnss3-dev \
-            libatk-bridge2.0-dev \
-            libgtk-3-dev \
-            libdrm2 \
-            libxss1 \
-            libasound2-dev \
-            libxtst6 \
-            libxrandr2 \
-            libpangocairo-1.0-0 \
-            libgtk-3-0 \
-            libgbm1 \
-            libxkbcommon0 \
-            libxdamage1 \
-            libxfixes3 \
-            libcups2 \
-            rpm \
-            fakeroot \
-            dpkg
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Prepare build configuration
-        run: node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
-
-      - name: Build CSS
-        run: npm run build:css
-
-      - name: Build Linux ${{ matrix.arch }}
-        run: npx electron-builder --linux --${{ matrix.arch }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Linux ${{ matrix.arch }} artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-${{ matrix.arch }}
-          path: |
-            dist/*.deb
-            dist/*.rpm
-            dist/*.AppImage
-            dist/*.tar.gz
-          retention-days: 5
-
+  # ============================================
+  # Create Release
+  # ============================================
   create-release:
-    needs: [build-windows, build-macos, build-linux]
+    needs: [build-linux, build-windows, build-macos]
     runs-on: ubuntu-latest
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    if: always() && (needs.build-linux.result == 'success' || needs.build-windows.result == 'success' || needs.build-macos.result == 'success')
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          lfs: true
-          fetch-depth: 0
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: artifacts
 
-      - name: Organize artifacts
+      - name: Organize release assets
         run: |
           mkdir -p release-assets
 
-          # Organize by platform and create ZIP archives for generic formats
-          find artifacts -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" \) -exec cp {} release-assets/ \;
+          # Copy all build artifacts
+          find artifacts -type f \( \
+            -name "*.exe" -o -name "*.msi" -o \
+            -name "*.dmg" -o -name "*.pkg" -o \
+            -name "*.deb" -o -name "*.rpm" -o \
+            -name "*.AppImage" -o -name "*.snap" -o \
+            -name "*.tar.gz" -o -name "*.zip" \
+          \) -exec cp {} release-assets/ \;
 
-          # Create additional ZIP and TGZ archives for "other" category
-          find artifacts -name "*.tar.gz" -exec cp {} release-assets/ \;
-          find artifacts -name "*.zip" | head -1 | xargs -I {} cp {} release-assets/
+          # Create build info
+          cat > release-assets/BUILD_INFO.txt << EOF
+          IPTO-DMT Release Build
+          ======================
+          Environment: ${{ env.BUILD_ENV }}
+          Build Date: $(date -u '+%Y-%m-%d %H:%M:%S UTC')
+          Git Commit: ${{ github.sha }}
+          Git Ref: ${{ github.ref }}
+          Workflow Run: ${{ github.run_id }}
+          EOF
 
-          # List all files for verification
-          echo "Release assets:"
-          ls -la release-assets/
-
-          # Create build metadata
-          echo "Build Environment: ${{ env.BUILD_ENV }}" > release-assets/BUILD_INFO.txt
-          echo "Build Date: $(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> release-assets/BUILD_INFO.txt
-          echo "Git Commit: ${{ github.sha }}" >> release-assets/BUILD_INFO.txt
-          echo "Git Ref: ${{ github.ref }}" >> release-assets/BUILD_INFO.txt
-
-          # Create checksums
+          # Generate checksums
           cd release-assets
-          sha256sum * | grep -v CHECKSUMS.txt | grep -v BUILD_INFO.txt > CHECKSUMS.txt
+          sha256sum *.* 2>/dev/null | grep -v BUILD_INFO > CHECKSUMS.sha256 || true
           cd ..
 
-      - name: Get release info
-        id: release_info
+          echo "Release assets:"
+          ls -lh release-assets/
+
+      - name: Get version tag
+        id: version
         run: |
           if [ "${{ github.event_name }}" = "release" ]; then
-            echo "tag_name=${{ github.event.release.tag_name }}" >> $GITHUB_OUTPUT
-            echo "release_id=${{ github.event.release.id }}" >> $GITHUB_OUTPUT
+            echo "tag=${{ github.event.release.tag_name }}" >> $GITHUB_OUTPUT
           else
-            echo "tag_name=${{ inputs.version }}" >> $GITHUB_OUTPUT
-            echo "release_id=" >> $GITHUB_OUTPUT
+            echo "tag=${{ inputs.version }}" >> $GITHUB_OUTPUT
           fi
 
-      - name: Upload release assets
-        if: github.event_name == 'release'
+      - name: Upload to release
         uses: softprops/action-gh-release@v1
         with:
           files: release-assets/*
-          tag_name: ${{ steps.release_info.outputs.tag_name }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Create new release (manual trigger)
-        if: github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v1
-        with:
-          files: release-assets/*
-          tag_name: ${{ inputs.version }}
-          name: Release ${{ inputs.version }}
-          draft: false
-          prerelease: ${{ contains(inputs.version, '-') }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Release ${{ steps.version.outputs.tag }}
+          draft: ${{ github.event_name == 'workflow_dispatch' }}
+          prerelease: ${{ contains(steps.version.outputs.tag, '-') }}
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload artifacts summary
+      - name: Upload release summary
         uses: actions/upload-artifact@v4
         with:
           name: release-summary
           path: |
-            release-assets/CHECKSUMS.txt
+            release-assets/CHECKSUMS.sha256
             release-assets/BUILD_INFO.txt
           retention-days: 90

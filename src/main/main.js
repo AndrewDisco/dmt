@@ -1,51 +1,57 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, powerMonitor, session } = require('electron');
+/**
+ * IPTO-DMT Main Process
+ * Electron application entry point - orchestrates all modules
+ */
+const { app, BrowserWindow, dialog, shell, powerMonitor, session } = require('electron');
 const path = require('path');
-const { initializeLlama, processTextWithLLM } = require('./llm');
-const { addFolderToConfig, loadConfig, removeFolderFromConfig, saveConfig } = require('./config');
+const os = require('os');
+
+// Core modules
+const { initializeLlama } = require('./llm');
+const { loadConfig, saveConfig } = require('./config');
 const MainOrchestrator = require('./MainOrchestrator');
 const SystemTrayManager = require('./modules/system/SystemTrayManager');
-const WebRTCFileTransfer = require('./modules/webrtc/WebRTCFileTransfer');
-const os = require('os');
-let autoUpdaterRef = null;
-const { fetchBootstrapInfo, isUpdateAvailable } = require('./modules/network/BootstrapService');
-const { ensureModels, modelExists } = require('./modules/models/ModelManager');
 const { getAppConfig } = require('./modules/config/AppConfig');
+const { fetchBootstrapInfo, isUpdateAvailable } = require('./modules/network/BootstrapService');
+const { ensureModels } = require('./modules/models/ModelManager');
 
-// Initialize configuration early
+// IPC handlers
+const { registerAllHandlers, cleanupWebRTC } = require('./ipc');
+
+// Deep link handling
+const { setupDeepLinkProtocol, setupDeepLinkHandlers } = require('./deepLinkHandler');
+
+// ============================================================================
+// Application State
+// ============================================================================
+let mainWindow = null;
+let orchestrator = null;
+let systemTrayManager = null;
+let llamaInstance = null;
+let autoUpdaterRef = null;
+let isQuitting = false;
+
+// Initialize configuration
 const appConfig = getAppConfig();
-
-// Print configuration summary in development mode
 if (appConfig.isDevelopment()) {
   console.log('\n');
   appConfig.printSummary();
   console.log('\n');
 }
 
-// LLM instance
-let llamaInstance = null;
+// ============================================================================
+// State Getters (for IPC handlers)
+// ============================================================================
+const getMainWindow = () => mainWindow;
+const getOrchestrator = () => orchestrator;
+const getLlamaInstance = () => llamaInstance;
+const getAutoUpdater = () => autoUpdaterRef;
+const getSystemTrayManager = () => systemTrayManager;
 
-// Main orchestrator
-let orchestrator = null;
-
-// System tray manager
-let systemTrayManager = null;
-
-// WebRTC file transfer manager
-let webrtcFileTransfer = null;
-
-// Main window reference
-let mainWindow = null;
-
-// Flag to track if app is actually quitting vs just minimizing to tray
-let isQuitting = false;
-
-// Handle creating/removing shortcuts on Windows when installing/uninstalling.
-if (require('electron-squirrel-startup')) {
-  app.quit();
-}
-
-const createWindow = () => {
-  // Create the browser window.
+// ============================================================================
+// Window Management
+// ============================================================================
+function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -60,58 +66,42 @@ const createWindow = () => {
     },
   });
 
-  // and load the index.html of the app.
   mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 
-  // Open the DevTools in development only.
   if (process.env.NODE_ENV === 'development') {
     mainWindow.webContents.openDevTools();
   }
-  
-  // Handle window close event
+
+  // Handle window close - minimize to tray instead of quitting
   mainWindow.on('close', (event) => {
-    // If app is quitting, allow the window to close
-    if (isQuitting) {
-      return;
-    }
+    if (isQuitting) return;
 
-    // Otherwise, minimize to tray instead of quitting
-    const platform = os.platform();
+    event.preventDefault();
+    mainWindow.hide();
 
-    if (platform === 'linux') {
-      if (systemTrayManager && systemTrayManager.tray) {
-        // System tray is available, minimize to tray
-        event.preventDefault();
-        mainWindow.hide();
-      } else {
-        // No system tray on Linux - hide window and show notification
-        event.preventDefault();
-        mainWindow.hide();
-
-        // Show notification about how to restore window
-        if (systemTrayManager) {
-          systemTrayManager.showDesktopNotification(
-            'IPTO.AI Minimized',
-            'Application is running in background. Use Ctrl+Alt+D to restore or check your application menu.'
-          );
-        }
-      }
-    } else {
-      // On Windows/macOS, minimize to tray
-      event.preventDefault();
-      mainWindow.hide();
+    // Show notification on Linux without tray
+    if (os.platform() === 'linux' && systemTrayManager && !systemTrayManager.tray) {
+      systemTrayManager.showDesktopNotification(
+        'IPTO.AI Minimized',
+        'Application is running in background. Use Ctrl+Alt+D to restore.'
+      );
     }
   });
-  
-  return mainWindow;
-};
 
-// Set Content Security Policy via headers for dev/prod
+  return mainWindow;
+}
+
+// ============================================================================
+// Content Security Policy
+// ============================================================================
 function applyContentSecurityPolicy() {
   const isDev = process.env.NODE_ENV === 'development';
+
+  // NOTE: 'unsafe-eval' is required for Vue.js runtime template compilation.
+  // TODO: Migrate to Vue SFC with build-time compilation to remove this requirement.
   const cspProd = [
     "default-src 'self'",
-    "script-src 'self' https://unpkg.com",
+    "script-src 'self' 'unsafe-eval' https://unpkg.com",
     "style-src 'self'",
     "img-src 'self' data:",
     "connect-src 'self'",
@@ -120,9 +110,10 @@ function applyContentSecurityPolicy() {
     "base-uri 'none'",
     "frame-ancestors 'none'"
   ].join('; ');
+
   const cspDev = [
     "default-src 'self' data:",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com",
+    "script-src 'self' 'unsafe-eval' https://unpkg.com",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "connect-src *",
@@ -131,681 +122,18 @@ function applyContentSecurityPolicy() {
     "base-uri 'none'",
     "frame-ancestors 'none'"
   ].join('; ');
+
   const policy = isDev ? cspDev : cspProd;
-  const sess = session.defaultSession;
-  sess.webRequest.onHeadersReceived((details, callback) => {
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     const headers = details.responseHeaders || {};
     headers['Content-Security-Policy'] = [policy];
     callback({ responseHeaders: headers });
   });
 }
 
-// Helper to send updates to renderer safely
-function sendRealTimeUpdate(eventType, data) {
-  try {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('real-time-update', { eventType, data });
-    }
-  } catch (err) {
-    console.error('Error sending real-time update from main:', err);
-  }
-}
-
-// Bootstrap check: version + models
-async function runBootstrapChecks() {
-  try {
-    const pkg = require('../../package.json');
-    const currentVersion = pkg.version;
-    const info = await fetchBootstrapInfo(currentVersion);
-    sendRealTimeUpdate('bootstrap-info', info);
-
-    if (info && info.latestVersion && isUpdateAvailable(currentVersion, info.latestVersion)) {
-      sendRealTimeUpdate('update-available', { currentVersion, latestVersion: info.latestVersion, downloadUrl: info.downloadUrl });
-      // Prefer electron-updater if available and enabled
-      const cfg = loadConfig();
-      const wantsAuto = cfg.settings && cfg.settings.autoUpdateEnabled;
-      if (autoUpdaterRef && wantsAuto) {
-        try { await autoUpdaterRef.checkForUpdatesAndNotify(); } catch (e) { console.warn('autoUpdater check failed:', e.message); }
-      } else {
-        const choice = await dialog.showMessageBox(mainWindow, {
-          type: 'info',
-          buttons: ['Download', 'Later'],
-          defaultId: 0,
-          title: 'Update Available',
-          message: `A new version (${info.latestVersion}) is available. You are on ${currentVersion}.`,
-          detail: 'Would you like to download the latest version?'
-        });
-        if (choice.response === 0 && info.downloadUrl) {
-          shell.openExternal(info.downloadUrl);
-        }
-      }
-    }
-
-    // Ensure models exist locally; initiate background download if missing
-    if (info && info.models) {
-      await ensureModels(info.models, (event, data) => sendRealTimeUpdate(event, data), info.modelChecksums || {});
-    }
-  } catch (error) {
-    console.error('Bootstrap checks failed:', error);
-    sendRealTimeUpdate('bootstrap-error', { error: error.message });
-  }
-}
-
-// Handle IPC messages
-ipcMain.handle('ping', () => 'pong');
-
-// Handle folder selection
-ipcMain.handle('select-folder', async () => {
-  const result = await dialog.showOpenDialog({
-    properties: ['openDirectory']
-  });
-  
-  if (!result.canceled && result.filePaths.length > 0) {
-    const folderPath = result.filePaths[0];
-    // Add folder to config
-    const success = addFolderToConfig(folderPath);
-    if (success && orchestrator) {
-      try {
-        await orchestrator.startWatchingFolder(folderPath);
-      } catch (err) {
-        console.error('Failed to start watching folder:', err);
-        return { success: false, folderPath: null, error: err.message };
-      }
-    }
-    return {
-      success,
-      folderPath
-    };
-  }
-  
-  return {
-    success: false,
-    folderPath: null
-  };
-});
-
-ipcMain.handle('remove-folder', async (_event, folderPath) => {
-  if (!folderPath) {
-    return { success: false, error: 'No folder specified' };
-  }
-  const success = removeFolderFromConfig(folderPath);
-  if (success && orchestrator) {
-    try {
-      await orchestrator.removeFolder(folderPath);
-    } catch (err) {
-      console.error('Failed to stop watching folder:', err);
-      return { success: false, error: err.message };
-    }
-  }
-  return { success };
-});
-
-// Handle loading config
-ipcMain.handle('load-config', () => {
-  return loadConfig();
-});
-
-// Handle getting processing status
-ipcMain.handle('get-processing-status', async () => {
-  try {
-    if (!orchestrator) {
-      throw new Error('Orchestrator not initialized');
-    }
-    const pendingFiles = await orchestrator.getPendingItems();
-    return {
-      success: true,
-      pendingFiles
-    };
-  } catch (error) {
-    console.error('Error getting processing status:', error);
-    return {
-      success: false,
-      error: error.message
-    };
-  }
-});
-
-// Handle processing text with LLM
-ipcMain.handle('process-text-with-llm', async (event, text) => {
-  try {
-    const qualityScore = await processTextWithLLM(text, llamaInstance);
-    return {
-      success: true,
-      qualityScore
-    };
-  } catch (error) {
-    console.error('Error processing text with LLM:', error);
-    return {
-      success: false,
-      error: error.message
-    };
-  }
-});
-
-// Handle getting LLM status
-ipcMain.handle('get-llm-status', () => {
-  return {
-    success: true,
-    isInitialized: llamaInstance !== null
-  };
-});
-
-// Expose app version and allow manual update check from renderer
-ipcMain.handle('get-app-version', () => {
-  try {
-    const pkg = require('../../package.json');
-    return { success: true, version: pkg.version };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-ipcMain.handle('trigger-update-check', async () => {
-  try {
-    await runBootstrapChecks();
-    return { success: true };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-ipcMain.handle('install-update-now', async () => {
-  try {
-    if (autoUpdaterRef) {
-      autoUpdaterRef.quitAndInstall();
-      return { success: true };
-    }
-    return { success: false, error: 'Auto updater not available' };
-  } catch (e) {
-    return { success: false, error: e.message };
-  }
-});
-
-// Processing settings controls
-ipcMain.handle('get-processing-settings', () => {
-  try {
-    if (!orchestrator) return { success: false, error: 'Not ready' };
-    const cfg = loadConfig();
-    const settings = orchestrator.getSettings();
-    return {
-      success: true,
-      respectIdle: !!settings.respectIdle,
-      maxConcurrent: settings.maxConcurrent,
-      paused: !!settings.paused,
-      autoUpdateEnabled: cfg.settings ? !!cfg.settings.autoUpdateEnabled : true
-    };
-  } catch (e) {
-    return { success: false, error: e.message };
-  }
-});
-
-ipcMain.handle('set-processing-settings', (event, settings) => {
-  try {
-    if (!orchestrator) return { success: false, error: 'Not ready' };
-    orchestrator.updateSettings(settings);
-    const cfg = loadConfig();
-    cfg.settings = cfg.settings || {};
-    if (typeof settings.maxConcurrent === 'number') cfg.settings.maxConcurrent = Math.floor(settings.maxConcurrent);
-    if (typeof settings.respectIdle === 'boolean') cfg.settings.respectIdle = settings.respectIdle;
-    if (typeof settings.autoUpdateEnabled === 'boolean') cfg.settings.autoUpdateEnabled = settings.autoUpdateEnabled;
-    saveConfig(cfg);
-    if (settings.autoUpdateEnabled && autoUpdaterRef) {
-      autoUpdaterRef.checkForUpdatesAndNotify().catch(() => {});
-    }
-    return { success: true };
-  } catch (e) {
-    return { success: false, error: e.message };
-  }
-});
-
-ipcMain.handle('pause-processing', async () => {
-  try {
-    if (!orchestrator) return { success: false, error: 'Not ready' };
-    await orchestrator.pauseProcessing();
-    const cfg = loadConfig();
-    cfg.settings = cfg.settings || {};
-    cfg.settings.processingPaused = true;
-    saveConfig(cfg);
-    return { success: true };
-  } catch (e) { return { success: false, error: e.message }; }
-});
-
-ipcMain.handle('resume-processing', async () => {
-  try {
-    if (!orchestrator) return { success: false, error: 'Not ready' };
-    await orchestrator.resumeProcessing();
-    const cfg = loadConfig();
-    cfg.settings = cfg.settings || {};
-    cfg.settings.processingPaused = false;
-    saveConfig(cfg);
-    return { success: true };
-  } catch (e) { return { success: false, error: e.message }; }
-});
-
-ipcMain.handle('get-model-status', async () => {
-  try {
-    const info = await fetchBootstrapInfo(require('../../package.json').version);
-    const status = {};
-    for (const [type, url] of Object.entries(info.models || {})) {
-      status[type] = { present: modelExists(type, url), url };
-    }
-    return { success: true, status };
-  } catch (e) {
-    return { success: false, error: e.message };
-  }
-});
-
-// Handle getting folder contents
-ipcMain.handle('get-folder-contents', async (event, folderPath) => {
-  try {
-    const fs = require('fs');
-    const path = require('path');
-    
-    // Read directory contents
-    const items = fs.readdirSync(folderPath);
-    
-    // Process each item
-    const contents = items.map(item => {
-      const itemPath = path.join(folderPath, item);
-      const stats = fs.statSync(itemPath);
-      
-      return {
-        name: item,
-        path: itemPath,
-        type: stats.isDirectory() ? 'folder' : 'file',
-        size: stats.size
-      };
-    });
-    
-    return {
-      success: true,
-      contents
-    };
-  } catch (error) {
-    console.error('Error getting folder contents:', error);
-    return {
-      success: false,
-      error: error.message
-    };
-  }
-});
-
-// Handle getting file/folder annotation
-ipcMain.handle('get-annotation', async (event, filePath) => {
-  try {
-    if (!orchestrator) throw new Error('Not ready');
-    const annotation = await orchestrator.getAnnotation(filePath);
-    return {
-      success: true,
-      annotation: annotation || ''
-    };
-  } catch (error) {
-    console.error('Error getting annotation:', error);
-    return {
-      success: false,
-      error: error.message
-    };
-  }
-});
-
-// Handle setting file/folder annotation
-ipcMain.handle('set-annotation', async (event, filePath, annotation) => {
-  try {
-    if (!orchestrator) throw new Error('Not ready');
-    await orchestrator.setAnnotation(filePath, annotation);
-    return {
-      success: true
-    };
-  } catch (error) {
-    console.error('Error setting annotation:', error);
-    return {
-      success: false,
-      error: error.message
-    };
-  }
-});
-
-// Handle getting file metadata
-ipcMain.handle('get-file-metadata', async (event, filePath) => {
-  try {
-    if (!orchestrator) throw new Error('Not ready');
-    const metadata = await orchestrator.getFileMetadata(filePath);
-    return {
-      success: true,
-      metadata
-    };
-  } catch (error) {
-    console.error('Error getting file metadata:', error);
-    return {
-      success: false,
-      error: error.message
-    };
-  }
-});
-
-// Handle subscribing to processing updates
-ipcMain.handle('subscribe-to-processing-updates', async (event) => {
-  try {
-    if (!orchestrator) throw new Error('Not ready');
-    if (!orchestrator.getSettings().paused) {
-      await orchestrator.startBackgroundProcessing();
-    }
-    return {
-      success: true
-    };
-  } catch (error) {
-    console.error('Error subscribing to processing updates:', error);
-    return {
-      success: false,
-      error: error.message
-    };
-  }
-});
-
-// Authentication IPC Handlers
-ipcMain.handle('auth:request-magic-link', async (event, email) => {
-  const { getAuthService } = require('./modules/auth/AuthService');
-  const authService = getAuthService();
-  return await authService.requestMagicLink(email);
-});
-
-ipcMain.handle('auth:verify-token', async (event, token) => {
-  const { getAuthService } = require('./modules/auth/AuthService');
-  const authService = getAuthService();
-  return await authService.verifyMagicLink(token);
-});
-
-ipcMain.handle('auth:logout', async () => {
-  const { getAuthService } = require('./modules/auth/AuthService');
-  const authService = getAuthService();
-  return await authService.logout();
-});
-
-ipcMain.handle('auth:get-status', async () => {
-  const { getAuthService } = require('./modules/auth/AuthService');
-  const authService = getAuthService();
-  return await authService.getAuthStatus();
-});
-
-// License IPC Handlers
-ipcMain.handle('license:register-globally', async (event, licenseData, options) => {
-  try {
-    if (!orchestrator || !orchestrator.licensingSystem) {
-      return { success: false, error: 'Licensing system not initialized' };
-    }
-    return await orchestrator.licensingSystem.registerLicenseGlobally(licenseData, options);
-  } catch (error) {
-    console.error('Error registering license globally:', error);
-    return { success: false, error: error.message };
-  }
-});
-
-ipcMain.handle('license:sync', async () => {
-  try {
-    if (!orchestrator || !orchestrator.licensingSystem) {
-      return { success: false, error: 'Licensing system not initialized' };
-    }
-    return await orchestrator.licensingSystem.syncLicenses();
-  } catch (error) {
-    console.error('Error syncing licenses:', error);
-    return { success: false, error: error.message };
-  }
-});
-
-ipcMain.handle('license:verify-online', async (event, licenseId, fileHash) => {
-  try {
-    if (!orchestrator || !orchestrator.licensingSystem) {
-      return { success: false, error: 'Licensing system not initialized' };
-    }
-    return await orchestrator.licensingSystem.verifyLicenseOnline(licenseId, fileHash);
-  } catch (error) {
-    console.error('Error verifying license online:', error);
-    return { success: false, error: error.message };
-  }
-});
-
-// Billing IPC Handlers
-ipcMain.handle('billing:get-subscription', async () => {
-  const { getBillingService } = require('./modules/billing/BillingService');
-  const billingService = getBillingService();
-  return await billingService.getSubscription();
-});
-
-ipcMain.handle('billing:upgrade-pro-monthly', async () => {
-  const { getBillingService } = require('./modules/billing/BillingService');
-  const billingService = getBillingService();
-  return await billingService.upgradeToProMonthly();
-});
-
-ipcMain.handle('billing:upgrade-pro-yearly', async () => {
-  const { getBillingService } = require('./modules/billing/BillingService');
-  const billingService = getBillingService();
-  return await billingService.upgradeToProYearly();
-});
-
-ipcMain.handle('billing:open-portal', async () => {
-  const { getBillingService } = require('./modules/billing/BillingService');
-  const billingService = getBillingService();
-  return await billingService.openCustomerPortal();
-});
-
-// WebRTC File Transfer handlers
-ipcMain.handle('select-file-to-share', async () => {
-  try {
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: 'Select file to share',
-      properties: ['openFile'],
-      filters: [
-        { name: 'All Files', extensions: ['*'] },
-        { name: 'Documents', extensions: ['pdf', 'doc', 'docx', 'txt', 'md'] },
-        { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'gif', 'bmp'] },
-        { name: 'Videos', extensions: ['mp4', 'avi', 'mov', 'wmv'] },
-        { name: 'Archives', extensions: ['zip', 'rar', '7z', 'tar', 'gz'] }
-      ]
-    });
-
-    if (result.canceled || !result.filePaths.length) {
-      return { success: false, error: 'No file selected' };
-    }
-
-    const filePath = result.filePaths[0];
-    const stats = require('fs').statSync(filePath);
-
-    return {
-      success: true,
-      file: {
-        path: filePath,
-        name: require('path').basename(filePath),
-        size: stats.size
-      }
-    };
-  } catch (error) {
-    console.error('Error selecting file:', error);
-    return { success: false, error: error.message };
-  }
-});
-
-ipcMain.handle('share-file', async (event, filePath) => {
-  try {
-    if (!webrtcFileTransfer) {
-      webrtcFileTransfer = new WebRTCFileTransfer();
-      setupWebRTCEventHandlers();
-    }
-
-    const result = await webrtcFileTransfer.shareFile(filePath);
-    return result;
-  } catch (error) {
-    console.error('Error sharing file:', error);
-    return { success: false, error: error.message };
-  }
-});
-
-ipcMain.handle('request-file', async (event, shareKey) => {
-  try {
-    if (!webrtcFileTransfer) {
-      webrtcFileTransfer = new WebRTCFileTransfer();
-      setupWebRTCEventHandlers();
-    }
-
-    // Check if file exists for this key
-    const fileInfo = webrtcFileTransfer.getFileInfo(shareKey);
-    if (!fileInfo.success) {
-      return fileInfo;
-    }
-
-    // Create peer connection for receiving
-    const connectionResult = await webrtcFileTransfer.createPeerConnection(shareKey, false);
-    if (!connectionResult.success) {
-      return connectionResult;
-    }
-
-    // Request the file
-    const requestResult = await webrtcFileTransfer.requestFile(shareKey, connectionResult.connectionId);
-    return requestResult;
-  } catch (error) {
-    console.error('Error requesting file:', error);
-    return { success: false, error: error.message };
-  }
-});
-
-ipcMain.handle('get-active-shares', async () => {
-  try {
-    if (!webrtcFileTransfer) {
-      return { success: true, shares: [] };
-    }
-
-    const shares = webrtcFileTransfer.getActiveShares();
-    return { success: true, shares };
-  } catch (error) {
-    console.error('Error getting active shares:', error);
-    return { success: false, error: error.message };
-  }
-});
-
-ipcMain.handle('stop-sharing', async (event, hash) => {
-  try {
-    if (!webrtcFileTransfer) {
-      return { success: false, error: 'WebRTC not initialized' };
-    }
-
-    // Remove the file share
-    webrtcFileTransfer.fileShares.delete(hash);
-    return { success: true };
-  } catch (error) {
-    console.error('Error stopping share:', error);
-    return { success: false, error: error.message };
-  }
-});
-
-// Setup WebRTC event handlers
-function setupWebRTCEventHandlers() {
-  if (!webrtcFileTransfer) return;
-
-  webrtcFileTransfer.on('file-shared', (fileInfo) => {
-    console.log('File shared:', fileInfo);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('webrtc-file-shared', fileInfo);
-    }
-  });
-
-  webrtcFileTransfer.on('file-received', async (data) => {
-    console.log('File received:', data.fileName);
-
-    try {
-      // Save received file to downloads folder
-      const { app } = require('electron');
-      const downloadsPath = app.getPath('downloads');
-      const filePath = require('path').join(downloadsPath, data.fileName);
-
-      require('fs').writeFileSync(filePath, data.fileBuffer);
-
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('webrtc-file-received', {
-          fileName: data.fileName,
-          filePath: filePath,
-          fileSize: data.fileSize
-        });
-      }
-
-      // Show notification
-      if (systemTrayManager) {
-        systemTrayManager.showNotification(
-          'File Received',
-          `${data.fileName} has been downloaded to your Downloads folder`
-        );
-      }
-    } catch (error) {
-      console.error('Error saving received file:', error);
-    }
-  });
-
-  webrtcFileTransfer.on('transfer-progress', (data) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('webrtc-transfer-progress', data);
-    }
-  });
-
-  webrtcFileTransfer.on('transfer-complete', (data) => {
-    console.log('Transfer complete:', data);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('webrtc-transfer-complete', data);
-    }
-  });
-
-  webrtcFileTransfer.on('transfer-error', (data) => {
-    console.error('Transfer error:', data);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('webrtc-transfer-error', data);
-    }
-  });
-
-  webrtcFileTransfer.on('connection-state-change', (data) => {
-    console.log('Connection state change:', data);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('webrtc-connection-state-change', data);
-    }
-  });
-}
-
-// System tray integration handlers
-ipcMain.on('toggle-processing-from-tray', async () => {
-  try {
-    if (!orchestrator) return;
-
-    const status = await orchestrator.getProcessingSettings();
-    if (status.paused) {
-      await orchestrator.resumeProcessing();
-      if (systemTrayManager) {
-        systemTrayManager.updateProcessingStatus(true, false, status.filesProcessed || 0);
-      }
-    } else {
-      await orchestrator.pauseProcessing();
-      if (systemTrayManager) {
-        systemTrayManager.updateProcessingStatus(false, true, status.filesProcessed || 0);
-      }
-    }
-  } catch (error) {
-    console.error('Error toggling processing from tray:', error);
-  }
-});
-
-ipcMain.handle('update-tray-status', async (event, data) => {
-  try {
-    if (systemTrayManager) {
-      systemTrayManager.updateProcessingStatus(
-        data.isProcessing || false,
-        data.isPaused || false,
-        data.filesProcessed || 0
-      );
-    }
-    return { success: true };
-  } catch (error) {
-    console.error('Error updating tray status:', error);
-    return { success: false, error: error.message };
-  }
-});
-
-// Real-time update handler with tray integration
+// ============================================================================
+// Real-time Updates
+// ============================================================================
 function sendRealTimeUpdate(eventType, data) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('real-time-update', {
@@ -836,128 +164,80 @@ function sendRealTimeUpdate(eventType, data) {
   }
 }
 
-// Register deep link protocol (configurable, default: ipto://)
-const deepLinkProtocol = appConfig.get('deepLink.protocol') || 'ipto';
-if (process.defaultApp) {
-  if (process.argv.length >= 2) {
-    app.setAsDefaultProtocolClient(deepLinkProtocol, process.execPath, [path.resolve(process.argv[1])]);
-  }
-} else {
-  app.setAsDefaultProtocolClient(deepLinkProtocol);
-}
-
-// Handle deep links (macOS/Linux)
-app.on('open-url', (event, url) => {
-  event.preventDefault();
-  handleDeepLink(url);
-});
-
-// Handle deep links (Windows)
-const gotTheLock = app.requestSingleInstanceLock();
-if (!gotTheLock) {
-  app.quit();
-} else {
-  app.on('second-instance', (event, commandLine, workingDirectory) => {
-    // Someone tried to run a second instance, focus our window
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-
-    // Handle deep link from command line (Windows)
-    const url = commandLine.find((arg) => arg.startsWith('ipto://'));
-    if (url) {
-      handleDeepLink(url);
-    }
-  });
-}
-
-// Deep link handler
-function handleDeepLink(url) {
-  console.log('Deep link received:', url);
-
+// ============================================================================
+// Bootstrap & Updates
+// ============================================================================
+async function runBootstrapChecks() {
   try {
-    const parsedUrl = new URL(url);
-    const path = parsedUrl.pathname;
-    const params = Object.fromEntries(parsedUrl.searchParams);
+    const pkg = require('../../package.json');
+    const currentVersion = pkg.version;
+    const info = await fetchBootstrapInfo(currentVersion);
 
-    // Handle auth verification: ipto://auth/verify?token=...
-    if (path === '//auth/verify' || path === '/auth/verify') {
-      const token = params.token;
-      if (token) {
-        const { getAuthService } = require('./modules/auth/AuthService');
-        const authService = getAuthService();
-        authService.verifyMagicLink(token).then((result) => {
-          if (mainWindow) {
-            mainWindow.webContents.send('auth-verified', result);
-          }
+    sendRealTimeUpdate('bootstrap-info', info);
+
+    // Check for updates
+    if (info && info.latestVersion && isUpdateAvailable(currentVersion, info.latestVersion)) {
+      sendRealTimeUpdate('update-available', {
+        currentVersion,
+        latestVersion: info.latestVersion,
+        downloadUrl: info.downloadUrl
+      });
+
+      const cfg = loadConfig();
+      const wantsAuto = cfg.settings && cfg.settings.autoUpdateEnabled;
+
+      if (autoUpdaterRef && wantsAuto) {
+        try {
+          await autoUpdaterRef.checkForUpdatesAndNotify();
+        } catch (e) {
+          console.warn('autoUpdater check failed:', e.message);
+        }
+      } else {
+        const choice = await dialog.showMessageBox(mainWindow, {
+          type: 'info',
+          buttons: ['Download', 'Later'],
+          defaultId: 0,
+          title: 'Update Available',
+          message: `A new version (${info.latestVersion}) is available. You are on ${currentVersion}.`,
+          detail: 'Would you like to download the latest version?'
         });
+
+        if (choice.response === 0 && info.downloadUrl) {
+          shell.openExternal(info.downloadUrl);
+        }
       }
     }
 
-    // Handle billing success: ipto://billing/success
-    else if (path === '//billing/success' || path === '/billing/success') {
-      const { getBillingService } = require('./modules/billing/BillingService');
-      const billingService = getBillingService();
-      billingService.handleCheckoutSuccess(params.session_id).then((result) => {
-        if (mainWindow) {
-          mainWindow.webContents.send('checkout-success', result);
-        }
-      });
-    }
-
-    // Handle billing cancel: ipto://billing/cancel
-    else if (path === '//billing/cancel' || path === '/billing/cancel') {
-      const { getBillingService } = require('./modules/billing/BillingService');
-      const billingService = getBillingService();
-      billingService.handleCheckoutCancel().then((result) => {
-        if (mainWindow) {
-          mainWindow.webContents.send('checkout-cancelled', result);
-        }
-      });
+    // Ensure models exist
+    if (info && info.models) {
+      await ensureModels(
+        info.models,
+        (event, data) => sendRealTimeUpdate(event, data),
+        info.modelChecksums || {}
+      );
     }
   } catch (error) {
-    console.error('Error handling deep link:', error);
+    console.error('Bootstrap checks failed:', error);
+    sendRealTimeUpdate('bootstrap-error', { error: error.message });
   }
 }
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-app.on('ready', async () => {
-  applyContentSecurityPolicy();
-  mainWindow = createWindow();
-
-  try {
-    systemTrayManager = new SystemTrayManager(mainWindow);
-    const trayCreated = systemTrayManager.createTray();
-
-    if (os.platform() === 'linux' && !trayCreated) {
-      console.log('System tray not available on Linux - using desktop notifications and shortcuts');
-      console.log('Use Ctrl+Alt+D to show/hide the application window');
-
-      // Show welcome notification on Linux without tray
-      setTimeout(() => {
-        systemTrayManager.showDesktopNotification(
-          'IPTO.AI Started',
-          'Application is running in background. Use Ctrl+Alt+D to show/hide window.'
-        );
-      }, 2000);
-    }
-  } catch (error) {
-    console.error('Failed to create system tray:', error);
-    console.log('Continuing without system tray support');
-  }
-
-  const initialConfig = loadConfig();
-
+// ============================================================================
+// Auto Updater Setup
+// ============================================================================
+async function setupAutoUpdater(initialConfig) {
   try {
     const { autoUpdater } = require('electron-updater');
     autoUpdaterRef = autoUpdater;
     autoUpdater.autoDownload = true;
-    autoUpdater.on('update-available', (info) => sendRealTimeUpdate('updater-update-available', info));
+
+    autoUpdater.on('update-available', (info) => {
+      sendRealTimeUpdate('updater-update-available', info);
+    });
+
     autoUpdater.on('update-downloaded', async (info) => {
       sendRealTimeUpdate('updater-update-downloaded', info);
+
       const cfg = loadConfig();
       if (cfg.settings && cfg.settings.autoUpdateEnabled) {
         const res = await dialog.showMessageBox(mainWindow, {
@@ -968,49 +248,29 @@ app.on('ready', async () => {
           message: 'A new version has been downloaded.',
           detail: 'Install now?'
         });
+
         if (res.response === 0) {
           setImmediate(() => autoUpdater.quitAndInstall());
         }
       }
     });
-    autoUpdater.on('error', (err) => sendRealTimeUpdate('updater-error', { message: err.message }));
+
+    autoUpdater.on('error', (err) => {
+      sendRealTimeUpdate('updater-error', { message: err.message });
+    });
+
     if (initialConfig.settings && initialConfig.settings.autoUpdateEnabled) {
-      try {
-        await autoUpdater.checkForUpdatesAndNotify();
-      } catch (e) {
-        console.warn('Auto update check failed:', e.message);
-      }
+      await autoUpdater.checkForUpdatesAndNotify();
     }
   } catch (e) {
     console.log('electron-updater not available; continuing without auto updates');
   }
+}
 
-  orchestrator = new MainOrchestrator({ powerMonitor });
-
-  // Initialize StatsService for telemetry
-  try {
-    const { getStatsService } = require('./modules/stats/StatsService');
-    const statsService = getStatsService();
-    statsService.trackAppEvent('app_start', {
-      version: require('../../package.json').version,
-      platform: process.platform
-    });
-  } catch (err) {
-    console.error('Failed to initialize StatsService:', err);
-  }
-
-  if (initialConfig.settings) {
-    if (typeof initialConfig.settings.respectIdle === 'boolean') {
-      orchestrator.settings.respectIdle = initialConfig.settings.respectIdle;
-    }
-    if (typeof initialConfig.settings.maxConcurrent === 'number' && initialConfig.settings.maxConcurrent > 0) {
-      orchestrator.settings.maxConcurrent = Math.floor(initialConfig.settings.maxConcurrent);
-    }
-    if (initialConfig.settings.processingPaused) {
-      orchestrator.settings.paused = true;
-    }
-  }
-
+// ============================================================================
+// Orchestrator Setup
+// ============================================================================
+function setupOrchestratorEvents() {
   const forwardedEvents = [
     'system-metrics',
     'file-queued',
@@ -1029,7 +289,99 @@ app.on('ready', async () => {
   forwardedEvents.forEach((eventName) => {
     orchestrator.on(eventName, (data) => sendRealTimeUpdate(eventName, data));
   });
+}
 
+// ============================================================================
+// Application Lifecycle
+// ============================================================================
+
+// Handle Windows installer shortcuts
+if (require('electron-squirrel-startup')) {
+  app.quit();
+}
+
+// Setup deep link protocol
+const deepLinkProtocol = appConfig.get('deepLink.protocol') || 'ipto';
+setupDeepLinkProtocol(deepLinkProtocol);
+
+// Request single instance lock
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+} else {
+  setupDeepLinkHandlers(getMainWindow, deepLinkProtocol);
+}
+
+// App ready
+app.on('ready', async () => {
+  applyContentSecurityPolicy();
+  mainWindow = createWindow();
+
+  // Setup system tray
+  try {
+    systemTrayManager = new SystemTrayManager(mainWindow);
+    const trayCreated = systemTrayManager.createTray();
+
+    if (os.platform() === 'linux' && !trayCreated) {
+      console.log('System tray not available on Linux - using desktop notifications and shortcuts');
+      setTimeout(() => {
+        systemTrayManager.showDesktopNotification(
+          'IPTO.AI Started',
+          'Application is running in background. Use Ctrl+Alt+D to show/hide window.'
+        );
+      }, 2000);
+    }
+  } catch (error) {
+    console.error('Failed to create system tray:', error);
+  }
+
+  const initialConfig = loadConfig();
+
+  // Setup auto updater
+  await setupAutoUpdater(initialConfig);
+
+  // Register IPC handlers
+  registerAllHandlers({
+    getOrchestrator,
+    getLlamaInstance,
+    getAutoUpdater,
+    getMainWindow,
+    getSystemTrayManager,
+    runBootstrapChecks
+  });
+
+  // Initialize orchestrator
+  orchestrator = new MainOrchestrator({ powerMonitor });
+
+  // Initialize stats service
+  try {
+    const { getStatsService } = require('./modules/stats/StatsService');
+    const statsService = getStatsService();
+    statsService.trackAppEvent('app_start', {
+      version: require('../../package.json').version,
+      platform: process.platform
+    });
+  } catch (err) {
+    console.error('Failed to initialize StatsService:', err);
+  }
+
+  // Apply saved settings
+  if (initialConfig.settings) {
+    if (typeof initialConfig.settings.respectIdle === 'boolean') {
+      orchestrator.settings.respectIdle = initialConfig.settings.respectIdle;
+    }
+    if (typeof initialConfig.settings.maxConcurrent === 'number' && initialConfig.settings.maxConcurrent > 0) {
+      orchestrator.settings.maxConcurrent = Math.floor(initialConfig.settings.maxConcurrent);
+    }
+    if (initialConfig.settings.processingPaused) {
+      orchestrator.settings.paused = true;
+    }
+  }
+
+  // Setup orchestrator event forwarding
+  setupOrchestratorEvents();
+
+  // Initialize LLM
   try {
     llamaInstance = await initializeLlama();
   } catch (err) {
@@ -1037,6 +389,7 @@ app.on('ready', async () => {
     sendRealTimeUpdate('llm-error', { message: err.message });
   }
 
+  // Initialize orchestrator with folders
   const foldersToWatch = initialConfig.selectedFolders || [];
   try {
     await orchestrator.initialize({ folders: foldersToWatch, llamaInstance });
@@ -1048,31 +401,26 @@ app.on('ready', async () => {
     sendRealTimeUpdate('processing-error', { error: err.message });
   }
 
+  // Run bootstrap checks
   await runBootstrapChecks();
 });
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+// Window all closed
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
   }
 });
 
-// Handle app activation from system tray
+// App activation
 app.on('activate', () => {
-  // On OS X it's common to re-create a window in the app when the
-  // dock icon is clicked and there are no other windows open.
   if (mainWindow) {
-    // On Linux, if system tray is not available, we still want to show the window
     mainWindow.show();
   }
 });
 
-// Clean up when the app is quitting
+// Cleanup before quit
 app.on('before-quit', async () => {
-  // Set flag to allow window to close
   isQuitting = true;
 
   // Track app stop
@@ -1080,13 +428,13 @@ app.on('before-quit', async () => {
     const { getStatsService } = require('./modules/stats/StatsService');
     const statsService = getStatsService();
     statsService.trackAppEvent('app_stop');
-    // Submit any pending stats before quitting
     await statsService.submitUsageStats();
     await statsService.submitErrors();
   } catch (err) {
     console.error('Error tracking app stop:', err);
   }
 
+  // Cleanup resources
   if (orchestrator) {
     await orchestrator.dispose();
   }
@@ -1095,10 +443,5 @@ app.on('before-quit', async () => {
     systemTrayManager.destroyTray();
   }
 
-  if (webrtcFileTransfer) {
-    webrtcFileTransfer.cleanup();
-  }
+  cleanupWebRTC();
 });
-
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and import them here.

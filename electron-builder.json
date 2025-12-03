@@ -27,7 +27,7 @@
     "target": [
       {
         "target": "nsis",
-        "arch": ["x64"]
+        "arch": ["x64", "ia32", "arm64"]
       },
       {
         "target": "portable",
@@ -35,7 +35,7 @@
       },
       {
         "target": "zip",
-        "arch": ["x64"]
+        "arch": ["x64", "ia32", "arm64"]
       }
     ],
     "publisherName": "IPTO.AI",
@@ -60,15 +60,11 @@
     "target": [
       {
         "target": "dmg",
-        "arch": ["x64", "arm64", "universal"]
+        "arch": ["x64", "arm64"]
       },
       {
         "target": "zip",
-        "arch": ["x64", "arm64", "universal"]
-      },
-      {
-        "target": "pkg",
-        "arch": ["x64", "arm64", "universal"]
+        "arch": ["x64", "arm64"]
       }
     ],
     "hardenedRuntime": true,
@@ -105,23 +101,15 @@
     "target": [
       {
         "target": "AppImage",
-        "arch": ["x64", "arm64", "armv7l"]
-      },
-      {
-        "target": "snap",
         "arch": ["x64", "arm64"]
       },
       {
         "target": "deb",
-        "arch": ["x64", "arm64", "armv7l"]
-      },
-      {
-        "target": "rpm",
-        "arch": ["x64", "arm64", "armv7l"]
+        "arch": ["x64", "arm64"]
       },
       {
         "target": "tar.gz",
-        "arch": ["x64", "arm64", "armv7l"]
+        "arch": ["x64", "arm64"]
       }
     ],
     "icon": "build/",
@@ -132,19 +120,6 @@
       "Keywords": "AI;LLM;VLM;Data;Files;Processing;"
     },
     "synopsis": "AI-powered data management and file processing tool"
-  },
-  "snap": {
-    "summary": "AI-powered data management tool",
-    "description": "Process and manage local files using local Large Language Models (LLMs) and Vision Language Models (VLMs).",
-    "grade": "stable",
-    "confinement": "strict",
-    "plugs": [
-      "default",
-      "home",
-      "removable-media",
-      "network",
-      "network-bind"
-    ]
   },
   "publish": {
     "provider": "github",

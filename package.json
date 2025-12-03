@@ -15,7 +15,9 @@
     "build:staging": "npm run config:staging && npx electron-builder",
     "build:css": "node scripts/build-css.js",
     "dev:css": "node scripts/build-css.js --watch",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage",
     "build:win": "npm run config:prod && npm run prebuild && npx electron-builder --win",
     "build:mac": "npm run config:prod && npm run prebuild && npx electron-builder --mac",
     "build:linux": "npm run config:prod && npm run prebuild && npx electron-builder --linux",
@@ -46,6 +48,11 @@
     "build:quick": "npm run prebuild && npx electron-builder --dir",
     "build:clean": "rimraf dist && npm run build",
     "build:debug": "DEBUG=electron-builder npm run build",
+    "cross-build": "node scripts/build-cross.js",
+    "cross-build:all": "node scripts/build-cross.js --platform all",
+    "cross-build:linux": "node scripts/build-cross.js --platform linux",
+    "cross-build:win": "node scripts/build-cross.js --platform win",
+    "cross-build:mac": "node scripts/build-cross.js --platform mac",
     "postinstall": "node scripts/build.js --help"
   },
   "keywords": [
@@ -55,15 +62,20 @@
     "vlm",
     "file-processing"
   ],
-  "author": "DMT Team",
+  "author": {
+    "name": "IPTO.AI",
+    "email": "support@ipto.ai"
+  },
   "license": "MIT",
   "build": {
     "extends": "./electron-builder.json"
   },
   "devDependencies": {
+    "@types/jest": "^30.0.0",
     "autoprefixer": "^10.4.21",
     "electron": "^31.0.0",
     "electron-builder": "^24.0.0",
+    "jest": "^30.2.0",
     "jsdom": "^27.0.0",
     "postcss": "^8.5.6",
     "rimraf": "^5.0.0",
@@ -75,7 +87,7 @@
     "electron-squirrel-startup": "^1.0.1",
     "electron-updater": "^6.1.8",
     "mammoth": "^1.10.0",
-    "node-llama-cpp": "file:../../../../tmp/temp-node-llama-cpp-v2",
+    "node-llama-cpp": "github:neul-labs/node-llama-cpp",
     "pdf-parse": "^1.1.1",
     "sqlite3": "^5.0.0",
     "vue": "^3.0.0",
