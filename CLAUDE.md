@@ -238,4 +238,4 @@ For full functionality, configure these repository secrets:
 - **macOS Code Signing**: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_ID_PASSWORD`, `APPLE_TEAM_ID`
 - **GitHub Token**: `GITHUB_TOKEN` (automatically provided)
 
-See `BUILD.md` for detailed build instructions and platform-specific requirements.
+See `docs/building.md` for detailed build instructions and platform-specific requirements.

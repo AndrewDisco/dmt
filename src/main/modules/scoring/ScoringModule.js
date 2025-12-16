@@ -1,149 +1,145 @@
-// Scoring module
+// Scoring module - Updated to use Enhanced Scoring Module
+const EnhancedScoringModule = require('./EnhancedScoringModule');
+
+/**
+ * ScoringModule - Legacy compatibility wrapper
+ *
+ * This class maintains backward compatibility while providing access to
+ * the Enhanced Scoring Module with real text quality metrics implementation.
+ */
 class ScoringModule {
   constructor() {
-    // Initialize scoring algorithms
+    console.log('ScoringModule: Initializing Enhanced Scoring Module');
+    this.enhancedScoring = new EnhancedScoringModule();
   }
 
-  // Calculate perplexity score for text
-  async calculatePerplexity(text) {
+  /**
+   * Calculate comprehensive scores for a file
+   * Now uses the Enhanced Scoring Module for real analysis
+   */
+  async calculateFileScores(fileData, llmResults = null) {
     try {
-      // In a real implementation, this would calculate perplexity using a language model
-      // For now, we'll return a placeholder score
-      
-      // Simulate processing time
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      // Generate a random perplexity score between 10 and 1000
-      // Lower perplexity scores indicate better text quality
-      const perplexity = Math.random() * 990 + 10;
-      
-      console.log(`Calculated perplexity: ${perplexity}`);
-      
-      return perplexity;
+      // Use the enhanced scoring module for real metrics
+      const scores = await this.enhancedScoring.calculateFileScores(fileData, llmResults);
+
+      // Return with backward compatibility format
+      return {
+        perplexity: scores.perplexity,
+        readability: scores.readability?.readabilityScore || 0.5,
+        coherence: scores.coherence,
+        overallQuality: scores.overallQuality,
+        // Enhanced metrics
+        enhanced: {
+          readabilityMetrics: scores.readability,
+          lexicalDiversity: scores.lexicalDiversity,
+          syntacticComplexity: scores.syntacticComplexity,
+          informationDensity: scores.informationDensity,
+          sentiment: scores.sentiment,
+          llmQuality: scores.llmQuality,
+          llmValue: scores.llmValue,
+          valueComponents: scores.valueComponents
+        }
+      };
+    } catch (error) {
+      console.error('Error calculating file scores:', error);
+      return this.getDefaultScores();
+    }
+  }
+
+  /**
+   * Calculate perplexity score for text
+   */
+  async calculatePerplexity(text, llmResults = null) {
+    try {
+      return await this.enhancedScoring.calculatePerplexity(text, llmResults);
     } catch (error) {
       console.error('Error calculating perplexity:', error);
-      // Return a default perplexity score
-      return 500; // Default perplexity
+      return 500;
     }
   }
 
-  // Calculate readability score for text
+  /**
+   * Calculate readability score for text
+   */
   async calculateReadability(text) {
     try {
-      // In a real implementation, this would calculate readability using algorithms like Flesch-Kincaid
-      // For now, we'll return a placeholder score
-      
-      // Simulate processing time
-      await new Promise(resolve => setTimeout(resolve, 300));
-      
-      // Generate a random readability score between 0 and 1
-      const readability = Math.random();
-      
-      console.log(`Calculated readability: ${readability}`);
-      
-      return readability;
+      const metrics = this.enhancedScoring.calculateReadabilityMetrics(text);
+      return metrics.readabilityScore;
     } catch (error) {
       console.error('Error calculating readability:', error);
-      // Return a default readability score
-      return 0.5; // Default readability
+      return 0.5;
     }
   }
 
-  // Calculate coherence score for text
+  /**
+   * Calculate coherence score for text
+   */
   async calculateCoherence(text) {
     try {
-      // In a real implementation, this would calculate coherence using NLP techniques
-      // For now, we'll return a placeholder score
-      
-      // Simulate processing time
-      await new Promise(resolve => setTimeout(resolve, 400));
-      
-      // Generate a random coherence score between 0 and 1
-      const coherence = Math.random();
-      
-      console.log(`Calculated coherence: ${coherence}`);
-      
-      return coherence;
+      return this.enhancedScoring.calculateCoherence(text);
     } catch (error) {
       console.error('Error calculating coherence:', error);
-      // Return a default coherence score
-      return 0.5; // Default coherence
+      return 0.5;
     }
   }
 
-  // Calculate overall quality score combining multiple metrics
-  async calculateOverallQuality(text) {
+  /**
+   * Calculate overall quality score combining multiple metrics
+   */
+  async calculateOverallQuality(text, llmResults = null) {
     try {
-      // Calculate individual scores
-      const perplexity = await this.calculatePerplexity(text);
-      const readability = await this.calculateReadability(text);
-      const coherence = await this.calculateCoherence(text);
-      
-      // Normalize perplexity to a 0-1 scale (lower is better)
-      const normalizedPerplexity = 1 - (perplexity / 1000);
-      
-      // Combine scores with weights
-      // Perplexity: 40%, Readability: 30%, Coherence: 30%
-      const overallQuality = (
-        normalizedPerplexity * 0.4 +
-        readability * 0.3 +
-        coherence * 0.3
-      );
-      
-      console.log(`Calculated overall quality: ${overallQuality}`);
-      
-      return overallQuality;
+      const fileData = { content: text };
+      const scores = await this.enhancedScoring.calculateFileScores(fileData, llmResults);
+      return scores.overallQuality;
     } catch (error) {
       console.error('Error calculating overall quality:', error);
-      // Return a default overall quality score
-      return 0.5; // Default quality
+      return 0.5;
     }
   }
 
-  // Calculate file-specific scores
-  async calculateFileScores(fileData) {
-    try {
-      // Calculate different scores based on file type
-      let scores = {
-        perplexity: null,
-        readability: null,
-        coherence: null,
-        overallQuality: null
-      };
-      
-      if (fileData.fileType === 'text' || fileData.fileType === 'pdf' || fileData.fileType === 'document') {
-        // For text-based files, calculate all scores
-        scores.perplexity = await this.calculatePerplexity(fileData.content);
-        scores.readability = await this.calculateReadability(fileData.content);
-        scores.coherence = await this.calculateCoherence(fileData.content);
-        scores.overallQuality = await this.calculateOverallQuality(fileData.content);
-      } else if (fileData.fileType === 'image') {
-        // For image files, return default scores
-        scores.perplexity = 500; // Default perplexity
-        scores.readability = 0.5; // Default readability
-        scores.coherence = 0.5; // Default coherence
-        scores.overallQuality = 0.5; // Default overall quality
-      } else {
-        // For other file types, return default scores
-        scores.perplexity = 500; // Default perplexity
-        scores.readability = 0.5; // Default readability
-        scores.coherence = 0.5; // Default coherence
-        scores.overallQuality = 0.5; // Default overall quality
+  /**
+   * Get default scores for error cases
+   */
+  getDefaultScores() {
+    return {
+      perplexity: 500,
+      readability: 0.5,
+      coherence: 0.5,
+      overallQuality: 0.5,
+      enhanced: {
+        readabilityMetrics: {
+          fleschReadingEase: 50,
+          fleschKincaidGrade: 8,
+          readabilityScore: 0.5
+        },
+        lexicalDiversity: 0.5,
+        syntacticComplexity: 0.5,
+        informationDensity: 0.5,
+        sentiment: { score: 0, polarity: 'neutral', magnitude: 0 }
       }
-      
-      console.log(`Calculated file scores for ${fileData.filepath}:`, scores);
-      
-      return scores;
-    } catch (error) {
-      console.error(`Error calculating file scores for ${fileData.filepath}:`, error);
-      // Return default scores
+    };
+  }
+
+  /**
+   * Clear the scoring cache
+   */
+  clearCache() {
+    if (this.enhancedScoring && this.enhancedScoring.cache) {
+      this.enhancedScoring.cache.clear();
+    }
+  }
+
+  /**
+   * Get scoring statistics
+   */
+  getStats() {
+    if (this.enhancedScoring && this.enhancedScoring.cache) {
       return {
-        perplexity: 500,
-        readability: 0.5,
-        coherence: 0.5,
-        overallQuality: 0.5
+        cacheSize: this.enhancedScoring.cache.size,
+        maxCacheSize: this.enhancedScoring.cacheMaxSize || 500
       };
     }
+    return { cacheSize: 0, maxCacheSize: 500 };
   }
 }
 

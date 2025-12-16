@@ -1,10 +1,11 @@
 // Enhanced scoring module with real text quality metrics implementation
 const crypto = require('crypto');
+const { Cache, Quality, QualityWeights } = require('../constants');
 
 class EnhancedScoringModule {
   constructor() {
     this.cache = new Map();
-    this.cacheMaxSize = 500;
+    this.cacheMaxSize = Cache.SCORING_MAX_SIZE;
   }
 
   // Calculate comprehensive scores for a file
@@ -355,41 +356,41 @@ class EnhancedScoringModule {
   calculateCompositeQuality(metrics) {
     try {
       const weights = {
-        readability: 0.20,
-        coherence: 0.25,
-        lexicalDiversity: 0.15,
-        syntacticComplexity: 0.15,
-        informationDensity: 0.15,
-        perplexity: 0.10 // Inverted - lower perplexity is better
+        readability: QualityWeights.READABILITY,
+        coherence: QualityWeights.COHERENCE,
+        lexicalDiversity: QualityWeights.LEXICAL_DIVERSITY,
+        syntacticComplexity: QualityWeights.SYNTACTIC_COMPLEXITY,
+        informationDensity: QualityWeights.INFORMATION_DENSITY,
+        perplexity: QualityWeights.PERPLEXITY // Inverted - lower perplexity is better
       };
 
       let compositeScore = 0;
 
       // Readability score (already normalized 0-1)
-      compositeScore += (metrics.readability?.readabilityScore || 0.5) * weights.readability;
+      compositeScore += (metrics.readability?.readabilityScore || Quality.DEFAULT_SCORE) * weights.readability;
 
       // Coherence score (0-1)
-      compositeScore += (metrics.coherence || 0.5) * weights.coherence;
+      compositeScore += (metrics.coherence || Quality.DEFAULT_SCORE) * weights.coherence;
 
       // Lexical diversity (0-1)
-      compositeScore += (metrics.lexicalDiversity || 0.5) * weights.lexicalDiversity;
+      compositeScore += (metrics.lexicalDiversity || Quality.DEFAULT_SCORE) * weights.lexicalDiversity;
 
       // Syntactic complexity (0-1, moderate complexity is good)
-      const complexityScore = this.normalizeComplexity(metrics.syntacticComplexity || 0.5);
+      const complexityScore = this.normalizeComplexity(metrics.syntacticComplexity || Quality.DEFAULT_SCORE);
       compositeScore += complexityScore * weights.syntacticComplexity;
 
       // Information density (0-1)
-      compositeScore += (metrics.informationDensity || 0.5) * weights.informationDensity;
+      compositeScore += (metrics.informationDensity || Quality.DEFAULT_SCORE) * weights.informationDensity;
 
       // Perplexity (inverted and normalized)
-      const perplexityScore = this.normalizePerplexity(metrics.perplexity || 500);
+      const perplexityScore = this.normalizePerplexity(metrics.perplexity || Quality.DEFAULT_PERPLEXITY);
       compositeScore += perplexityScore * weights.perplexity;
 
-      return Math.max(0, Math.min(1, compositeScore));
+      return Math.max(Quality.MIN_SCORE, Math.min(Quality.MAX_SCORE, compositeScore));
 
     } catch (error) {
       console.error('Error calculating composite quality:', error);
-      return 0.5;
+      return Quality.DEFAULT_SCORE;
     }
   }
 

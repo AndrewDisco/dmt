@@ -1,13 +1,14 @@
 // Enhanced LLM processing module with comprehensive value rating and quality metrics
 const crypto = require('crypto');
+const { Processing, Cache, Quality, ValueWeights } = require('../constants');
 
 class EnhancedLLMProcessor {
   constructor(llamaInstance) {
     this.llamaInstance = llamaInstance;
-    this.maxChunkSize = 2000;
-    this.maxRecursionDepth = 3;
+    this.maxChunkSize = Processing.MAX_CHUNK_SIZE;
+    this.maxRecursionDepth = Processing.MAX_RECURSION_DEPTH;
     this.cache = new Map();
-    this.cacheMaxSize = 1000;
+    this.cacheMaxSize = Cache.LLM_MAX_SIZE;
   }
 
   // Main file processing entry point
@@ -397,19 +398,19 @@ Summary: `;
   // Helper methods
   calculateOverallValue(valueComponents) {
     const weights = {
-      content: 0.30,
-      rarity: 0.20,
-      commercial: 0.25,
-      educational: 0.15,
-      technical: 0.10
+      content: ValueWeights.CONTENT,
+      rarity: ValueWeights.RARITY,
+      commercial: ValueWeights.COMMERCIAL,
+      educational: ValueWeights.EDUCATIONAL,
+      technical: ValueWeights.TECHNICAL
     };
 
     let overallValue = 0;
     Object.keys(weights).forEach(component => {
-      overallValue += (valueComponents[component] || 0.5) * weights[component];
+      overallValue += (valueComponents[component] || Quality.DEFAULT_SCORE) * weights[component];
     });
 
-    return Math.max(0, Math.min(1, overallValue));
+    return Math.max(Quality.MIN_SCORE, Math.min(Quality.MAX_SCORE, overallValue));
   }
 
   parseContentValueResponse(response) {

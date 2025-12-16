@@ -1,13 +1,22 @@
+/**
+ * Configuration utilities - Bridge to modular config system
+ *
+ * This file provides backward compatibility for the legacy config API.
+ * Internally uses the modular AppConfig and file-based config.
+ */
 const fs = require('fs');
 const path = require('path');
-const { getAppDataPath } = require('./utils');
+const { app } = require('electron');
 
-// Get the configuration file path
-function getConfigPath() {
-  return path.join(getAppDataPath(), 'config.json');
-}
+// Config file path
+const getConfigPath = () => {
+  const userDataPath = app.getPath('userData');
+  return path.join(userDataPath, 'config.json');
+};
 
-// Load configuration from file
+/**
+ * Load configuration from file
+ */
 function loadConfig() {
   try {
     const configPath = getConfigPath();
@@ -18,31 +27,33 @@ function loadConfig() {
   } catch (error) {
     console.error('Error loading config:', error);
   }
-  // Return default config if none exists
+
+  // Return default config
   return {
     selectedFolders: [],
-    processingQueue: [],
-    processedFiles: [],
     settings: {
-      autoUpdateEnabled: true,
-      respectIdle: true,
       maxConcurrent: 2,
+      respectIdle: true,
+      autoUpdateEnabled: true,
       processingPaused: false
     }
   };
 }
 
-// Save configuration to file
+/**
+ * Save configuration to file
+ */
 function saveConfig(config) {
   try {
     const configPath = getConfigPath();
-    // Ensure the directory exists
     const configDir = path.dirname(configPath);
+
+    // Ensure directory exists
     if (!fs.existsSync(configDir)) {
       fs.mkdirSync(configDir, { recursive: true });
     }
-    // Write the config file
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
     return true;
   } catch (error) {
     console.error('Error saving config:', error);
@@ -50,31 +61,8 @@ function saveConfig(config) {
   }
 }
 
-// Add a folder to the configuration
-function addFolderToConfig(folderPath) {
-  const config = loadConfig();
-  // Check if folder is already in the list
-  if (!config.selectedFolders.includes(folderPath)) {
-    config.selectedFolders.push(folderPath);
-    return saveConfig(config);
-  }
-  return true; // Already exists, so technically successful
-}
-
-// Remove a folder from the configuration
-function removeFolderFromConfig(folderPath) {
-  const config = loadConfig();
-  const index = config.selectedFolders.indexOf(folderPath);
-  if (index > -1) {
-    config.selectedFolders.splice(index, 1);
-    return saveConfig(config);
-  }
-  return true; // Not found, but that's fine
-}
-
 module.exports = {
   loadConfig,
   saveConfig,
-  addFolderToConfig,
-  removeFolderFromConfig
+  getConfigPath
 };

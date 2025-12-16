@@ -1,11 +1,25 @@
 /**
  * IPC handlers for processing operations
+ *
+ * These handlers are thin routing layers that delegate business logic
+ * to appropriate modules (SettingsManager, Orchestrator, etc.)
  */
 const { ipcMain } = require('electron');
-const { loadConfig, saveConfig } = require('../config');
-const { processTextWithLLM } = require('../llm');
+const { getSettingsManager } = require('../modules/settings/SettingsManager');
 
 function registerProcessingHandlers(getOrchestrator, getLlamaInstance, getAutoUpdater) {
+  // Initialize settings manager with dependencies
+  const settingsManager = getSettingsManager();
+
+  // Lazy initialization of settings manager
+  const ensureSettingsManager = () => {
+    const orchestrator = getOrchestrator();
+    if (orchestrator && !settingsManager.orchestrator) {
+      settingsManager.initialize(orchestrator, getAutoUpdater());
+    }
+    return settingsManager;
+  };
+
   // Handle getting processing status
   ipcMain.handle('get-processing-status', async () => {
     try {
@@ -26,8 +40,18 @@ function registerProcessingHandlers(getOrchestrator, getLlamaInstance, getAutoUp
   ipcMain.handle('process-text-with-llm', async (_event, text) => {
     try {
       const llamaInstance = getLlamaInstance();
-      const qualityScore = await processTextWithLLM(text, llamaInstance);
-      return { success: true, qualityScore };
+      if (!llamaInstance) {
+        throw new Error('LLM not initialized');
+      }
+
+      // Delegate to LLM processor
+      const orchestrator = getOrchestrator();
+      if (orchestrator && orchestrator.llmProcessor) {
+        const result = await orchestrator.llmProcessor.analyzeTextQuality(text);
+        return { success: true, qualityScore: result?.overallQuality || result || 0.5 };
+      }
+
+      return { success: false, error: 'LLM processor not available' };
     } catch (error) {
       console.error('Error processing text with LLM:', error);
       return { success: false, error: error.message };
@@ -43,107 +67,49 @@ function registerProcessingHandlers(getOrchestrator, getLlamaInstance, getAutoUp
   // Handle getting processing settings
   ipcMain.handle('get-processing-settings', () => {
     try {
-      const orchestrator = getOrchestrator();
-      if (!orchestrator) return { success: false, error: 'Not ready' };
-
-      const cfg = loadConfig();
-      const settings = orchestrator.getSettings();
-
-      return {
-        success: true,
-        respectIdle: !!settings.respectIdle,
-        maxConcurrent: settings.maxConcurrent,
-        paused: !!settings.paused,
-        autoUpdateEnabled: cfg.settings ? !!cfg.settings.autoUpdateEnabled : true
-      };
-    } catch (e) {
-      return { success: false, error: e.message };
+      const manager = ensureSettingsManager();
+      const settings = manager.getProcessingSettings();
+      return { success: true, ...settings };
+    } catch (error) {
+      return { success: false, error: error.message };
     }
   });
 
   // Handle setting processing settings
-  ipcMain.handle('set-processing-settings', (_event, settings) => {
+  ipcMain.handle('set-processing-settings', async (_event, settings) => {
     try {
-      const orchestrator = getOrchestrator();
-      if (!orchestrator) return { success: false, error: 'Not ready' };
-
-      orchestrator.updateSettings(settings);
-
-      const cfg = loadConfig();
-      cfg.settings = cfg.settings || {};
-
-      if (typeof settings.maxConcurrent === 'number') {
-        cfg.settings.maxConcurrent = Math.floor(settings.maxConcurrent);
-      }
-      if (typeof settings.respectIdle === 'boolean') {
-        cfg.settings.respectIdle = settings.respectIdle;
-      }
-      if (typeof settings.autoUpdateEnabled === 'boolean') {
-        cfg.settings.autoUpdateEnabled = settings.autoUpdateEnabled;
-      }
-
-      saveConfig(cfg);
-
-      const autoUpdater = getAutoUpdater();
-      if (settings.autoUpdateEnabled && autoUpdater) {
-        autoUpdater.checkForUpdatesAndNotify().catch(() => {});
-      }
-
-      return { success: true };
-    } catch (e) {
-      return { success: false, error: e.message };
+      const manager = ensureSettingsManager();
+      return await manager.updateProcessingSettings(settings);
+    } catch (error) {
+      return { success: false, error: error.message };
     }
   });
 
   // Handle pausing processing
   ipcMain.handle('pause-processing', async () => {
     try {
-      const orchestrator = getOrchestrator();
-      if (!orchestrator) return { success: false, error: 'Not ready' };
-
-      await orchestrator.pauseProcessing();
-
-      const cfg = loadConfig();
-      cfg.settings = cfg.settings || {};
-      cfg.settings.processingPaused = true;
-      saveConfig(cfg);
-
-      return { success: true };
-    } catch (e) {
-      return { success: false, error: e.message };
+      const manager = ensureSettingsManager();
+      return await manager.pauseProcessing();
+    } catch (error) {
+      return { success: false, error: error.message };
     }
   });
 
   // Handle resuming processing
   ipcMain.handle('resume-processing', async () => {
     try {
-      const orchestrator = getOrchestrator();
-      if (!orchestrator) return { success: false, error: 'Not ready' };
-
-      await orchestrator.resumeProcessing();
-
-      const cfg = loadConfig();
-      cfg.settings = cfg.settings || {};
-      cfg.settings.processingPaused = false;
-      saveConfig(cfg);
-
-      return { success: true };
-    } catch (e) {
-      return { success: false, error: e.message };
+      const manager = ensureSettingsManager();
+      return await manager.resumeProcessing();
+    } catch (error) {
+      return { success: false, error: error.message };
     }
   });
 
   // Handle subscribing to processing updates
   ipcMain.handle('subscribe-to-processing-updates', async () => {
     try {
-      const orchestrator = getOrchestrator();
-      if (!orchestrator) throw new Error('Not ready');
-
-      if (!orchestrator.getSettings().paused) {
-        await orchestrator.startBackgroundProcessing();
-      }
-
-      return { success: true };
+      const manager = ensureSettingsManager();
+      return await manager.subscribeToProcessingUpdates();
     } catch (error) {
       console.error('Error subscribing to processing updates:', error);
       return { success: false, error: error.message };

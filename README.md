@@ -139,12 +139,14 @@ The application uses an event-driven modular architecture:
 
 | Document | Description |
 |----------|-------------|
-| [BUILD.md](BUILD.md) | Comprehensive build instructions |
-| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Configuration system reference |
-| [docs/CI_CD.md](docs/CI_CD.md) | CI/CD workflow documentation |
-| [docs/architecture/system-overview.md](docs/architecture/system-overview.md) | System architecture details |
-| [docs/metrics/](docs/metrics/) | Quality metrics documentation |
-| [docs/licensing/](docs/licensing/) | IPTO licensing system docs |
+| [docs/](docs/) | Full documentation index |
+| [docs/building.md](docs/building.md) | Build instructions for all platforms |
+| [docs/configuration.md](docs/configuration.md) | Configuration system reference |
+| [docs/ci-cd.md](docs/ci-cd.md) | CI/CD workflow documentation |
+| [docs/architecture.md](docs/architecture.md) | System architecture details |
+| [docs/text-quality-metrics.md](docs/text-quality-metrics.md) | Quality metrics documentation |
+| [docs/value-rating.md](docs/value-rating.md) | File value assessment system |
+| [docs/licensing.md](docs/licensing.md) | IPTO licensing system docs |
 | [CLAUDE.md](CLAUDE.md) | AI assistant development guide |
 
 ## Configuration
@@ -156,7 +158,7 @@ The application uses a multi-layered configuration system:
 3. **Runtime User Configuration** (`config.json`)
 4. **Default Values** (lowest priority)
 
-See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for detailed configuration options.
+See [docs/configuration.md](docs/configuration.md) for detailed configuration options.
 
 ## Development
 

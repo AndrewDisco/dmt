@@ -5,12 +5,33 @@
     <!-- CSP is set via headers in main.js for better security control -->
     <title>Data Management Tool</title>
     <link rel="stylesheet" href="dist/dist.css" />
-    <link rel="stylesheet" href="custom.css" />
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
   </head>
   <body>
     <div id="app"></div>
+
+    <!-- Common Components -->
+    <script src="components/common/BaseModal.js"></script>
+    <script src="components/common/BaseButton.js"></script>
+    <script src="components/common/BaseCard.js"></script>
+    <script src="components/common/Badge.js"></script>
+    <script src="components/common/Chip.js"></script>
+    <script src="components/common/ProgressBar.js"></script>
+    <script src="components/common/Toast.js"></script>
+    <script src="components/common/ConfirmDialog.js"></script>
+
+    <!-- Layout Components -->
+    <script src="components/layout/Sidebar.js"></script>
+    <script src="components/layout/TabNavigation.js"></script>
+
+    <!-- Feature Components -->
+    <script src="components/features/OverviewTab.js"></script>
+    <script src="components/features/ActivityFeed.js"></script>
+    <script src="components/features/FileTransfer.js"></script>
+    <script src="components/features/SettingsPanel.js"></script>
     <script src="components/FileExplorer.js"></script>
+
+    <!-- Main Application -->
     <script src="renderer.js"></script>
   </body>
 </html>
