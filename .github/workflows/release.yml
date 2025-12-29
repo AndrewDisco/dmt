@@ -6,50 +6,66 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release (e.g., v1.0.0)'
+        description: 'Version to release (e.g., v1.0.0, v1.0.0-staging.1)'
         required: true
         type: string
-      environment:
-        description: 'Build environment (production, staging, development)'
-        required: true
-        type: choice
-        options:
-          - production
-          - staging
-          - development
-        default: 'production'
 
 env:
   FORCE_COLOR: 1
   ELECTRON_CACHE: ~/.cache/electron
   ELECTRON_BUILDER_CACHE: ~/.cache/electron-builder
-  # Default to production for release events
-  BUILD_ENV: ${{ github.event.inputs.environment || 'production' }}
 
 jobs:
+  # Detect environment from tag pattern
+  detect-environment:
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.detect.outputs.environment }}
+      version: ${{ steps.detect.outputs.version }}
+    steps:
+      - name: Detect environment from tag
+        id: detect
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          else
+            TAG="${{ inputs.version }}"
+          fi
+
+          echo "Detecting environment for tag: $TAG"
+
+          if [[ "$TAG" == *"-staging"* ]]; then
+            ENV="staging"
+          elif [[ "$TAG" == *"-dev"* ]]; then
+            ENV="development"
+          else
+            ENV="production"
+          fi
+
+          echo "Detected environment: $ENV"
+          echo "environment=$ENV" >> $GITHUB_OUTPUT
+          echo "version=$TAG" >> $GITHUB_OUTPUT
+
+      - name: Summary
+        run: |
+          echo "## Build Configuration" >> $GITHUB_STEP_SUMMARY
+          echo "- **Version:** ${{ steps.detect.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Environment:** ${{ steps.detect.outputs.environment }}" >> $GITHUB_STEP_SUMMARY
+
   build-windows:
+    needs: detect-environment
     runs-on: windows-latest
     strategy:
       matrix:
         arch: [x64, ia32, arm64]
+    env:
+      BUILD_ENV: ${{ needs.detect-environment.outputs.environment }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           lfs: true
           fetch-depth: 0
-
-      - name: Debug - List package files
-        shell: pwsh
-        run: |
-          Write-Host "Checking for package files..."
-          Get-ChildItem -Filter "package*.json" | Format-Table -AutoSize
-          Write-Host "---"
-          Write-Host "Git status:"
-          git status
-          Write-Host "---"
-          Write-Host "Directory contents:"
-          Get-ChildItem | Format-Table -AutoSize
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -69,10 +85,7 @@ jobs:
       - name: Install dependencies
         shell: pwsh
         run: |
-          Write-Host "Regenerating package-lock.json on Windows..."
           Remove-Item package-lock.json -Force -ErrorAction SilentlyContinue
-
-          Write-Host "Installing dependencies..."
           npm install
           if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
         env:
@@ -84,24 +97,29 @@ jobs:
           Write-Host "Preparing build configuration for: ${{ env.BUILD_ENV }}"
           node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
           if ($LASTEXITCODE -ne 0) { throw "Build config preparation failed" }
-          Write-Host "Configuration prepared successfully"
 
       - name: Build CSS
         shell: pwsh
-        run: |
-          Write-Host "Building CSS..."
-          npm run build:css
-          if ($LASTEXITCODE -ne 0) { throw "CSS build failed" }
+        run: npm run build:css
 
       - name: Build Windows ${{ matrix.arch }}
         shell: pwsh
         run: |
-          Write-Host "Building for Windows ${{ matrix.arch }}..."
           npx electron-builder --win --${{ matrix.arch }}
           if ($LASTEXITCODE -ne 0) { throw "Electron builder failed" }
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: true
+
+      - name: Verify no models in build
+        shell: pwsh
+        run: |
+          $models = Get-ChildItem -Path dist -Recurse -Filter "*.gguf" -ErrorAction SilentlyContinue
+          if ($models) {
+            Write-Error "ERROR: Model files found in build output!"
+            exit 1
+          }
+          Write-Host "Build verification passed - no model files included"
 
       - name: Upload Windows ${{ matrix.arch }} artifacts
         uses: actions/upload-artifact@v4
@@ -113,23 +131,19 @@ jobs:
           retention-days: 5
 
   build-macos:
+    needs: detect-environment
     runs-on: macos-latest
     strategy:
       matrix:
         arch: [x64, arm64]
+    env:
+      BUILD_ENV: ${{ needs.detect-environment.outputs.environment }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           lfs: true
           fetch-depth: 0
-
-      - name: Debug - List package files
-        run: |
-          echo "Checking for package files..."
-          ls -la package*.json || echo "No package files found!"
-          echo "Git tracked files:"
-          git ls-files | grep package
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -148,7 +162,9 @@ jobs:
         run: npm ci
 
       - name: Prepare build configuration
-        run: node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
+        run: |
+          echo "Preparing build configuration for: ${{ env.BUILD_ENV }}"
+          node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
 
       - name: Build CSS
         run: npm run build:css
@@ -172,6 +188,14 @@ jobs:
           APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
+      - name: Verify no models in build
+        run: |
+          if find dist -name "*.gguf" | grep -q .; then
+            echo "ERROR: Model files found in build output!"
+            exit 1
+          fi
+          echo "Build verification passed - no model files included"
+
       - name: Upload macOS ${{ matrix.arch }} artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -182,6 +206,7 @@ jobs:
           retention-days: 5
 
   build-linux:
+    needs: detect-environment
     runs-on: ubuntu-20.04
     strategy:
       matrix:
@@ -192,19 +217,14 @@ jobs:
             targets: "deb rpm AppImage tar.gz"
           - arch: armv7l
             targets: "deb rpm AppImage tar.gz"
+    env:
+      BUILD_ENV: ${{ needs.detect-environment.outputs.environment }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           lfs: true
           fetch-depth: 0
-
-      - name: Debug - List package files
-        run: |
-          echo "Checking for package files..."
-          ls -la package*.json || echo "No package files found!"
-          echo "Git tracked files:"
-          git ls-files | grep package
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -238,7 +258,9 @@ jobs:
         run: npm ci
 
       - name: Prepare build configuration
-        run: node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
+        run: |
+          echo "Preparing build configuration for: ${{ env.BUILD_ENV }}"
+          node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
 
       - name: Build CSS
         run: npm run build:css
@@ -247,6 +269,14 @@ jobs:
         run: npx electron-builder --linux --${{ matrix.arch }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify no models in build
+        run: |
+          if find dist -name "*.gguf" | grep -q .; then
+            echo "ERROR: Model files found in build output!"
+            exit 1
+          fi
+          echo "Build verification passed - no model files included"
 
       - name: Upload Linux ${{ matrix.arch }} artifacts
         uses: actions/upload-artifact@v4
@@ -260,9 +290,8 @@ jobs:
           retention-days: 5
 
   create-release:
-    needs: [build-windows, build-macos, build-linux]
+    needs: [detect-environment, build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -279,45 +308,36 @@ jobs:
         run: |
           mkdir -p release-assets
 
-          # Organize by platform and create ZIP archives for generic formats
+          # Copy all installer files
           find artifacts -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" \) -exec cp {} release-assets/ \;
 
-          # Create additional ZIP and TGZ archives for "other" category
+          # Copy archives
           find artifacts -name "*.tar.gz" -exec cp {} release-assets/ \;
-          find artifacts -name "*.zip" | head -1 | xargs -I {} cp {} release-assets/
+          find artifacts -name "*.zip" | head -1 | xargs -I {} cp {} release-assets/ 2>/dev/null || true
 
-          # List all files for verification
           echo "Release assets:"
           ls -la release-assets/
 
           # Create build metadata
-          echo "Build Environment: ${{ env.BUILD_ENV }}" > release-assets/BUILD_INFO.txt
-          echo "Build Date: $(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> release-assets/BUILD_INFO.txt
-          echo "Git Commit: ${{ github.sha }}" >> release-assets/BUILD_INFO.txt
-          echo "Git Ref: ${{ github.ref }}" >> release-assets/BUILD_INFO.txt
+          cat > release-assets/BUILD_INFO.txt << EOF
+          Build Environment: ${{ needs.detect-environment.outputs.environment }}
+          Version: ${{ needs.detect-environment.outputs.version }}
+          Build Date: $(date -u '+%Y-%m-%d %H:%M:%S UTC')
+          Git Commit: ${{ github.sha }}
+          Git Ref: ${{ github.ref }}
+          EOF
 
           # Create checksums
           cd release-assets
           sha256sum * | grep -v CHECKSUMS.txt | grep -v BUILD_INFO.txt > CHECKSUMS.txt
           cd ..
 
-      - name: Get release info
-        id: release_info
-        run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            echo "tag_name=${{ github.event.release.tag_name }}" >> $GITHUB_OUTPUT
-            echo "release_id=${{ github.event.release.id }}" >> $GITHUB_OUTPUT
-          else
-            echo "tag_name=${{ inputs.version }}" >> $GITHUB_OUTPUT
-            echo "release_id=" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Upload release assets
+      - name: Upload release assets (release event)
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v1
         with:
           files: release-assets/*
-          tag_name: ${{ steps.release_info.outputs.tag_name }}
+          tag_name: ${{ github.event.release.tag_name }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -334,7 +354,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload artifacts summary
+      - name: Upload release summary
         uses: actions/upload-artifact@v4
         with:
           name: release-summary
@@ -342,3 +362,17 @@ jobs:
             release-assets/CHECKSUMS.txt
             release-assets/BUILD_INFO.txt
           retention-days: 90
+
+      - name: Summary
+        run: |
+          echo "## Release Summary" >> $GITHUB_STEP_SUMMARY
+          echo "- **Version:** ${{ needs.detect-environment.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Environment:** ${{ needs.detect-environment.outputs.environment }}" >> $GITHUB_STEP_SUMMARY
+          echo "### Artifacts" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          ls -la release-assets/ >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "### Checksums" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat release-assets/CHECKSUMS.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY

@@ -8,6 +8,10 @@
     "environment": "production",
     "logLevel": "info"
   },
+  "build": {
+    "type": "production",
+    "id": null
+  },
   "features": {
     "telemetry": true,
     "autoUpdate": true,

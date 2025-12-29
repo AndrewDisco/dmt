@@ -61,7 +61,23 @@ const createWindow = () => {
   });
 
   // and load the index.html of the app.
-  mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
+  const htmlPath = path.join(__dirname, '../renderer/index.html');
+  console.log('Loading HTML from:', htmlPath);
+  console.log('__dirname:', __dirname);
+  console.log('File exists:', require('fs').existsSync(htmlPath));
+
+  mainWindow.loadFile(htmlPath).catch(err => {
+    console.error('Error loading HTML:', err);
+  });
+
+  // Log any errors from the renderer
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
+    console.error('Failed to load:', errorCode, errorDescription);
+  });
+
+  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    console.log('Renderer console:', message);
+  });
 
   // Open the DevTools in development only.
   if (process.env.NODE_ENV === 'development') {
@@ -111,8 +127,8 @@ function applyContentSecurityPolicy() {
   const isDev = process.env.NODE_ENV === 'development';
   const cspProd = [
     "default-src 'self'",
-    "script-src 'self' https://unpkg.com",
-    "style-src 'self'",
+    "script-src 'self' 'unsafe-eval' https://unpkg.com",
+    "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "connect-src 'self'",
     "font-src 'self' data:",
@@ -290,33 +306,50 @@ ipcMain.handle('get-llm-status', () => {
   };
 });
 
-// Expose app version and allow manual update check from renderer
+// Expose app version and build info to renderer
 ipcMain.handle('get-app-version', () => {
   try {
     const pkg = require('../../package.json');
-    return { success: true, version: pkg.version };
+    const buildInfo = appConfig.getBuildInfo();
+    console.log(`[IPC] get-app-version: ${pkg.version} (${buildInfo.type}, ${buildInfo.id || 'no build id'})`);
+    return {
+      success: true,
+      version: pkg.version,
+      buildType: buildInfo.type,
+      buildId: buildInfo.id,
+      buildTimestamp: buildInfo.timestamp,
+      apiBaseUrl: appConfig.getApiBaseUrl()
+    };
   } catch (error) {
+    console.error(`[IPC] get-app-version error:`, error.message);
     return { success: false, error: error.message };
   }
 });
 
 ipcMain.handle('trigger-update-check', async () => {
+  console.log(`[IPC] trigger-update-check: Manual update check triggered by user`);
   try {
     await runBootstrapChecks();
+    console.log(`[IPC] trigger-update-check: Completed successfully`);
     return { success: true };
   } catch (error) {
+    console.error(`[IPC] trigger-update-check error:`, error.message);
     return { success: false, error: error.message };
   }
 });
 
 ipcMain.handle('install-update-now', async () => {
+  console.log(`[IPC] install-update-now: User requested immediate update installation`);
   try {
     if (autoUpdaterRef) {
+      console.log(`[IPC] install-update-now: Calling quitAndInstall()`);
       autoUpdaterRef.quitAndInstall();
       return { success: true };
     }
+    console.warn(`[IPC] install-update-now: Auto updater not available`);
     return { success: false, error: 'Auto updater not available' };
   } catch (e) {
+    console.error(`[IPC] install-update-now error:`, e.message);
     return { success: false, error: e.message };
   }
 });
@@ -383,14 +416,19 @@ ipcMain.handle('resume-processing', async () => {
 });
 
 ipcMain.handle('get-model-status', async () => {
+  console.log(`[IPC] get-model-status: Checking model availability`);
   try {
     const info = await fetchBootstrapInfo(require('../../package.json').version);
     const status = {};
     for (const [type, url] of Object.entries(info.models || {})) {
-      status[type] = { present: modelExists(type, url), url };
+      const present = modelExists(type, url);
+      status[type] = { present, url };
+      console.log(`[IPC] get-model-status: ${type} -> ${present ? 'available' : 'missing'}`);
     }
+    console.log(`[IPC] get-model-status: Complete - ${JSON.stringify(status)}`);
     return { success: true, status };
   } catch (e) {
+    console.error(`[IPC] get-model-status error:`, e.message);
     return { success: false, error: e.message };
   }
 });

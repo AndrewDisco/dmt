@@ -1,124 +1,91 @@
-# IPTO.AI Data Management Tool - Documentation
+# IPTO-DMT Documentation
 
-## Project Overview
-The IPTO.AI Data Management Tool is an advanced Electron.js application built with Vue.js and TailwindCSS that processes local files using local LLMs (Large Language Models) and VLMs (Vision Language Models) to generate comprehensive quality scores, value ratings, and IPTO digital licenses.
+## Overview
 
-The application provides:
-1. **Advanced File Processing** - Multi-stage analysis using LLM and VLM models
-2. **Comprehensive Quality Metrics** - Text quality, perplexity, readability, coherence analysis
-3. **File Value Rating** - Content, rarity, commercial, educational, and technical value assessment
-4. **IPTO Licensing** - Digital rights management with cryptographic signatures
-5. **WebRTC File Transfer** - Secure peer-to-peer file sharing
-6. **Cross-platform Support** - Windows, macOS, and Linux builds
-7. **Local Processing** - All AI processing happens locally for privacy
+IPTO-DMT (Data Management Tool) is a desktop application that processes local files using AI to generate quality scores and metadata. All processing happens locally on your computer.
 
-## Documentation Files
+## Documentation Index
 
-### [TODO.md](./TODO.md)
-Detailed task list and project milestones organized by implementation phases.
+### Getting Started
 
-### [PROGRESS.md](./PROGRESS.md)
-Current status tracking of the project implementation with completed milestones and upcoming tasks.
+| Document | Description |
+|----------|-------------|
+| [SETUP.md](./SETUP.md) | Development environment setup and installation |
+| [CONFIGURATION.md](./CONFIGURATION.md) | Configuration options and build environments |
 
-### [TECHNICAL.md](./TECHNICAL.md)
-Technical specifications including:
-- Architecture overview
-- System components
-- Database schema
-- File processing pipeline
-- UI/UX design
+### Architecture
 
-### [SETUP.md](./SETUP.md)
-Complete setup and installation guide covering:
-- Prerequisites
-- Project initialization
-- Electron.js, Vue.js, and TailwindCSS setup
-- Local AI model configuration
-- Database setup
-- Development scripts
+| Document | Description |
+|----------|-------------|
+| [System Overview](./architecture/system-overview.md) | High-level architecture and component diagram |
 
-## Project Specifications
-For the original project specifications, please refer to the [specs.md](../specs.md) file in the root directory.
+### Reference
 
-## Getting Started
-To get started with the DMT project:
+| Document | Description |
+|----------|-------------|
+| [TECHNICAL.md](./TECHNICAL.md) | Technical specifications and implementation details |
+| [BUILD.md](../BUILD.md) | Build guide for all platforms |
 
-1. Review the [specs.md](../specs.md) file to understand the project requirements
-2. Follow the setup instructions in [SETUP.md](./SETUP.md) to configure your development environment
-3. Check the [TODO.md](./TODO.md) file to understand the implementation roadmap
-4. Monitor progress in [PROGRESS.md](./PROGRESS.md)
-5. Refer to [TECHNICAL.md](./TECHNICAL.md) for detailed technical information
+### Specialized Topics
 
-## 📚 Enhanced Documentation Structure
+| Directory | Description |
+|-----------|-------------|
+| [metrics/](./metrics/) | Quality scoring and value rating methodology |
+| [licensing/](./licensing/) | IPTO digital licensing system |
 
-### [Architecture](./architecture/)
-- **[System Overview](./architecture/system-overview.md)** - High-level system architecture
-- **[Processing Pipeline](./architecture/processing-pipeline.md)** - File processing workflow
-- **[LLM Integration](./architecture/llm-integration.md)** - Language model integration details
-- **[VLM Integration](./architecture/vlm-integration.md)** - Vision model integration details
-- **[Database Schema](./architecture/database-schema.md)** - Data storage structure
+## Quick Links
 
-### [APIs](./apis/)
-- **[LLM Processor API](./apis/llm-processor.md)** - Language model processing interface
-- **[VLM Processor API](./apis/vlm-processor.md)** - Vision model processing interface
-- **[Scoring Module API](./apis/scoring-module.md)** - Text quality metrics interface
-- **[Licensing API](./apis/licensing.md)** - IPTO licensing system interface
+- **I want to set up development**: [SETUP.md](./SETUP.md)
+- **I want to understand the architecture**: [System Overview](./architecture/system-overview.md)
+- **I want to configure builds**: [CONFIGURATION.md](./CONFIGURATION.md)
+- **I want to build/release the app**: [BUILD.md](../BUILD.md)
+- **I want to understand quality metrics**: [metrics/text-quality.md](./metrics/text-quality.md)
 
-### [Metrics](./metrics/)
-- **[Text Quality Metrics](./metrics/text-quality.md)** - Comprehensive text analysis metrics
-- **[File Value Rating](./metrics/value-rating.md)** - File valuation methodology
-- **[Performance Metrics](./metrics/performance.md)** - System performance indicators
-- **[Visual Content Metrics](./metrics/visual-content.md)** - Image and document analysis
+## Application Features
 
-### [Licensing](./licensing/)
-- **[IPTO Licensing System](./licensing/system-overview.md)** - Digital rights management
-- **[License Types](./licensing/license-types.md)** - Available licensing options
-- **[Implementation Guide](./licensing/implementation.md)** - Technical implementation
-- **[Legal Framework](./licensing/legal-framework.md)** - Legal considerations
+### Core Capabilities
 
-### [User Guides](./user-guides/)
-- **[Getting Started](./user-guides/getting-started.md)** - Initial setup and configuration
-- **[File Processing](./user-guides/file-processing.md)** - How to process files
-- **[Understanding Metrics](./user-guides/understanding-metrics.md)** - Interpreting quality scores
-- **[Managing Licenses](./user-guides/managing-licenses.md)** - License management workflows
+1. **File Processing** - Monitors folders and processes files in the background
+2. **AI Analysis** - Uses local LLM and VLM models for content analysis
+3. **Quality Scoring** - Generates quality metrics for text and images
+4. **Metadata Generation** - Creates SHA-3 hashes and detailed file metadata
+5. **Background Processing** - Runs during idle time to avoid interrupting work
 
-### [Examples](./examples/)
-- **[Processing Examples](./examples/processing.md)** - Example processing scenarios
-- **[API Usage](./examples/api-usage.md)** - Code examples for API integration
-- **[Custom Metrics](./examples/custom-metrics.md)** - Creating custom quality metrics
+### Supported Platforms
 
-## 🚀 Quick Navigation
+- Windows (x64, ia32, arm64)
+- macOS (x64, arm64)
+- Linux (x64, arm64, armv7l)
 
-| I want to... | Go to... |
-|---------------|----------|
-| Understand the system architecture | [System Overview](./architecture/system-overview.md) |
-| Learn about text quality metrics | [Text Quality Metrics](./metrics/text-quality.md) |
-| Implement IPTO licensing | [IPTO Licensing System](./licensing/system-overview.md) |
-| Get started with the tool | [Getting Started](./user-guides/getting-started.md) |
-| See processing examples | [Processing Examples](./examples/processing.md) |
+### Build Outputs
 
-## 📋 Implementation Status
+| Platform | Formats |
+|----------|---------|
+| Windows | `.exe` (installer), `.zip` |
+| macOS | `.dmg`, `.zip` |
+| Linux | `.AppImage`, `.deb`, `.rpm`, `.tar.gz` |
 
-### ✅ Completed
-- [x] Basic LLM integration (node-llama-cpp)
-- [x] File processing pipeline
-- [x] Database schema foundation
-- [x] WebRTC file transfer system
-- [x] Cross-platform build system
-- [x] System tray with Linux compatibility
-- [x] Vue.js UI with TailwindCSS
+## Project Structure
 
-### 🚧 In Progress
-- [ ] Enhanced LLM value rating system
-- [ ] Real text quality metrics implementation
-- [ ] IPTO licensing system
-- [ ] VLM integration enhancement
-
-### 📅 Planned
-- [ ] Advanced visual content analysis
-- [ ] Machine learning metric optimization
-- [ ] Blockchain license verification
-- [ ] API rate limiting and authentication
+```
+ipto-dmt/
+├── src/
+│   ├── main/           # Electron main process
+│   │   ├── modules/    # Modular components (api, auth, llm, vlm, etc.)
+│   │   └── main.js     # Application entry point
+│   ├── renderer/       # Vue.js frontend
+│   └── preload/        # Secure IPC bridge
+├── models/             # AI model files (Git LFS)
+├── build/              # Build resources (icons, installers)
+├── docs/               # Documentation
+└── scripts/            # Build and utility scripts
+```
 
 ## Contributing
-Please refer to the TODO list and current progress status before starting work on any features. All contributions should align with the technical specifications outlined in the documentation.
+
+1. Set up your development environment following [SETUP.md](./SETUP.md)
+2. Make your changes
+3. Test with `npm run dev`
+4. Submit a pull request
+
+All contributions should maintain the privacy-first approach - no file data should ever leave the user's machine.

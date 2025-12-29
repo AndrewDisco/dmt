@@ -86,6 +86,13 @@ class AppConfig {
       development: {
         autoOpenDevTools: false,
         skipModelDownload: false
+      },
+
+      // Build Metadata (populated at build time)
+      build: {
+        type: 'development',
+        id: null,
+        timestamp: null
       }
     };
   }
@@ -292,10 +299,36 @@ class AppConfig {
     return this.getEnvironment() === 'production';
   }
 
+  // Get build type (development, staging, production)
+  getBuildType() {
+    return this.get('build.type') || 'development';
+  }
+
+  // Get build ID
+  getBuildId() {
+    return this.get('build.id');
+  }
+
+  // Get build timestamp
+  getBuildTimestamp() {
+    return this.get('build.timestamp');
+  }
+
+  // Get full build info object
+  getBuildInfo() {
+    return {
+      type: this.getBuildType(),
+      id: this.getBuildId(),
+      timestamp: this.getBuildTimestamp()
+    };
+  }
+
   // Print configuration summary (for debugging)
   printSummary() {
     console.log('=== Application Configuration Summary ===');
     console.log(`Environment: ${this.getEnvironment()}`);
+    console.log(`Build Type: ${this.getBuildType()}`);
+    console.log(`Build ID: ${this.getBuildId() || 'not set'}`);
     console.log(`API Base URL: ${this.getApiBaseUrl()}`);
     console.log(`Telemetry: ${this.isFeatureEnabled('telemetry') ? 'Enabled' : 'Disabled'}`);
     console.log(`Auto Update: ${this.isFeatureEnabled('autoUpdate') ? 'Enabled' : 'Disabled'}`);

@@ -518,6 +518,11 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
             <div class="flex flex-wrap gap-2">
               <span v-if="appVersion" class="chip">v{{ appVersion }}</span>
+              <span v-if="buildType && buildType !== 'production'"
+                :class="['chip', {
+                  'bg-amber-50 text-amber-600': buildType === 'staging',
+                  'bg-blue-50 text-blue-600': buildType === 'development'
+                }]">{{ buildType }}</span>
               <span :class="['chip', llmReady ? 'bg-emerald-50 text-emerald-600' : '']">LLM · {{ llmReady ? 'Ready' : 'Idle' }}</span>
               <span :class="['chip', vlmReady ? 'bg-emerald-50 text-emerald-600' : '']">VLM · {{ vlmReady ? 'Ready' : 'Idle' }}</span>
             </div>
@@ -861,6 +866,18 @@ document.addEventListener('DOMContentLoaded', () => {
                   <div class="rounded-2xl border border-slate-200 bg-white/70 p-4 space-y-3">
                     <h4 class="text-sm font-semibold text-slate-700">Version</h4>
                     <p class="text-sm text-slate-600">Current version: <span class="font-semibold text-slate-900">{{ appVersion || 'Unknown' }}</span></p>
+                    <p v-if="buildType" class="text-sm text-slate-600">Build type:
+                      <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+                        :class="{
+                          'bg-emerald-100 text-emerald-700': buildType === 'production',
+                          'bg-amber-100 text-amber-700': buildType === 'staging',
+                          'bg-blue-100 text-blue-700': buildType === 'development'
+                        }">
+                        {{ buildType }}
+                      </span>
+                    </p>
+                    <p v-if="buildId" class="text-sm text-slate-600">Build ID: <span class="font-mono text-xs text-slate-500">{{ buildId }}</span></p>
+                    <p v-if="apiBaseUrl" class="text-sm text-slate-600">API: <span class="font-mono text-xs text-slate-500">{{ apiBaseUrl }}</span></p>
                     <p v-if="updateInfo" class="text-sm text-slate-600">Latest available: <span class="font-semibold text-slate-900">{{ updateInfo.latestVersion }}</span></p>
                     <p v-if="updateReady" class="text-sm text-emerald-600">Update downloaded and ready to install.</p>
                     <p v-else-if="!updateInfo" class="text-sm text-slate-500">You are on the latest known version.</p>
@@ -950,6 +967,9 @@ document.addEventListener('DOMContentLoaded', () => {
         logs: [],
         toastMessage: '',
         appVersion: '',
+        buildType: '',
+        buildId: '',
+        apiBaseUrl: '',
         llmReady: false,
         gotMetrics: false,
         updateInfo: null,
@@ -996,7 +1016,12 @@ document.addEventListener('DOMContentLoaded', () => {
       await this.loadInitialData();
       await this.subscribeToRealTimeUpdates();
       const v = await window.electronAPI.getAppVersion();
-      if (v && v.success) this.appVersion = v.version;
+      if (v && v.success) {
+        this.appVersion = v.version;
+        this.buildType = v.buildType || '';
+        this.buildId = v.buildId || '';
+        this.apiBaseUrl = v.apiBaseUrl || '';
+      }
       const llm = await window.electronAPI.getLLMStatus();
       if (llm && llm.success) this.llmReady = llm.isInitialized;
       const settings = await window.electronAPI.getProcessingSettings();
@@ -1258,12 +1283,24 @@ document.addEventListener('DOMContentLoaded', () => {
                 message: `Updater error: ${payload.data?.message || 'Unknown error'}`
               });
               break;
+            case 'model-ready':
+              // Model already exists locally, no download needed
+              this.logs.unshift({
+                id: Date.now(),
+                time: new Date().toLocaleTimeString(),
+                type: 'success',
+                message: `Model available: ${payload.data.type.toUpperCase()} (cached)`
+              });
+              this.modelStatus[payload.data.type] = { present: true, url: payload.data.url };
+              // Clear any stale progress
+              delete this.modelProgress[payload.data.type];
+              break;
             case 'model-download-started':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'info',
-                message: `Model download started: ${payload.data.type}`
+                message: `Downloading model: ${payload.data.type.toUpperCase()}`
               });
               this.modelProgress[payload.data.type] = { percent: 0 };
               break;
@@ -1275,18 +1312,24 @@ document.addEventListener('DOMContentLoaded', () => {
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'success',
-                message: `Model ready: ${payload.data.type}`
+                message: `Model downloaded: ${payload.data.type.toUpperCase()}`
               });
               this.modelProgress[payload.data.type] = { percent: 100 };
-              this.modelStatus[payload.data.type] = { present: true };
+              this.modelStatus[payload.data.type] = { present: true, url: payload.data.url };
+              // Clear progress bar after a short delay
+              setTimeout(() => {
+                delete this.modelProgress[payload.data.type];
+              }, 2000);
               break;
             case 'model-download-error':
               this.logs.unshift({
                 id: Date.now(),
                 time: new Date().toLocaleTimeString(),
                 type: 'error',
-                message: `Model download failed: ${payload.data.type} – ${payload.data.error}`
+                message: `Model download failed: ${payload.data.type.toUpperCase()} – ${payload.data.error}`
               });
+              this.modelStatus[payload.data.type] = { present: false, error: payload.data.error };
+              delete this.modelProgress[payload.data.type];
               break;
             case 'folder-watching':
               this.logs.unshift({

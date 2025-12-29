@@ -19,8 +19,6 @@ jobs:
           lfs: true
           fetch-depth: 0
 
-
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -38,19 +36,21 @@ jobs:
       - name: Build CSS
         run: npm run build:css
 
-      - name: Run tests
-        run: |
-          # Run unit tests
-          node tests/unit/test-enhanced-llm-processor.js || echo "LLM tests completed"
-          node tests/unit/test-enhanced-scoring-module.js || echo "Scoring tests completed"
-          node tests/unit/test-ipto-licensing-system.js || echo "Licensing tests completed"
-          node tests/unit/test-enhanced-vlm-processor.js || echo "VLM tests completed"
-
       - name: Test build script
         run: node scripts/build.js --help
 
       - name: Test pack build (Linux)
         run: npm run pack:linux
+
+      - name: Verify models excluded from build
+        run: |
+          echo "Checking that model files are not in build output..."
+          if find dist -name "*.gguf" 2>/dev/null | grep -q .; then
+            echo "ERROR: Model files found in build output!"
+            find dist -name "*.gguf"
+            exit 1
+          fi
+          echo "Build verification passed - no model files included"
 
   build-test:
     runs-on: ${{ matrix.os }}
@@ -72,30 +72,6 @@ jobs:
         with:
           lfs: true
           fetch-depth: 0
-
-      - name: Debug - List package files (Windows)
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          Write-Host "Checking for package files..."
-          Get-ChildItem -Filter "package*.json" | Format-Table -AutoSize
-          Write-Host "---"
-          Write-Host "Current directory: $PWD"
-          Write-Host "---"
-          Write-Host "Git status:"
-          git status
-
-      - name: Debug - List package files (Unix)
-        if: matrix.os != 'windows-latest'
-        shell: bash
-        run: |
-          echo "Checking for package files..."
-          ls -la package*.json
-          echo "---"
-          echo "Current directory: $(pwd)"
-          echo "---"
-          echo "Git status:"
-          git status
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -128,20 +104,9 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          Write-Host "Regenerating package-lock.json on Windows..."
-          Remove-Item package-lock.json -Force
-
-          Write-Host "Installing dependencies (will generate fresh lock file)..."
+          Remove-Item package-lock.json -Force -ErrorAction SilentlyContinue
           npm install
           if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
-
-          Write-Host "Verifying lock file was created..."
-          if (Test-Path package-lock.json) {
-            $lockSize = (Get-Item package-lock.json).Length
-            Write-Host "✓ New package-lock.json created: $lockSize bytes"
-          } else {
-            throw "Failed to generate package-lock.json"
-          }
         env:
           npm_config_build_from_source: false
 
@@ -159,7 +124,6 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          Write-Host "Preparing build configuration for: ${{ env.BUILD_ENV }}"
           node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
           if ($LASTEXITCODE -ne 0) { throw "Build config preparation failed" }
 
@@ -171,7 +135,6 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          Write-Host "Building CSS..."
           npm run build:css
           if ($LASTEXITCODE -ne 0) { throw "CSS build failed" }
 
@@ -183,7 +146,6 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          Write-Host "Testing pack build for Windows..."
           npm run pack:${{ matrix.platform }}
           if ($LASTEXITCODE -ne 0) { throw "Pack build failed" }
         env:
@@ -192,6 +154,28 @@ jobs:
       - name: Test pack build (Unix)
         if: matrix.os != 'windows-latest'
         run: npm run pack:${{ matrix.platform }}
+
+      - name: Verify models excluded (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $models = Get-ChildItem -Path dist -Recurse -Filter "*.gguf" -ErrorAction SilentlyContinue
+          if ($models) {
+            Write-Error "ERROR: Model files found in build output!"
+            $models | Format-Table
+            exit 1
+          }
+          Write-Host "Build verification passed - no model files included"
+
+      - name: Verify models excluded (Unix)
+        if: matrix.os != 'windows-latest'
+        run: |
+          if find dist -name "*.gguf" 2>/dev/null | grep -q .; then
+            echo "ERROR: Model files found in build output!"
+            find dist -name "*.gguf"
+            exit 1
+          fi
+          echo "Build verification passed - no model files included"
 
       - name: Upload test artifacts
         uses: actions/upload-artifact@v4

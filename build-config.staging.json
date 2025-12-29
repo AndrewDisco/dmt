@@ -8,6 +8,10 @@
     "environment": "staging",
     "logLevel": "info"
   },
+  "build": {
+    "type": "staging",
+    "id": null
+  },
   "features": {
     "telemetry": true,
     "autoUpdate": false,

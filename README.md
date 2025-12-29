@@ -1,76 +1,92 @@
-# Data Management Tool (DMT)
+# IPTO.AI Data Management Tool
 
-DMT is an Electron.js application that processes local files using locally running LLMs (Large Language Models) and VLMs (Vision Language Models) to generate quality scores and metadata.
+**Organize, analyze, and understand your files using local AI - all without sending your data to the cloud.**
+
+IPTO-DMT is a desktop application that helps you manage your files by automatically analyzing them with AI running entirely on your computer. Your files never leave your machine.
+
+## What It Does
+
+- **Automatically analyzes your files** - Add folders and let the app process your documents, images, and files in the background
+- **Generates quality scores** - Understand the value and quality of your content with AI-powered analysis
+- **Works offline** - All AI processing happens locally using efficient language models
+- **Runs in the background** - Processing happens when your computer is idle, so it never interrupts your work
+- **Cross-platform** - Available for Windows, macOS, and Linux
+
+## Quick Start
+
+### Download
+
+Download the latest release for your platform from the [Releases](https://github.com/ipto-ai/ipto-dmt/releases) page:
+
+- **Windows**: `.exe` installer or portable version
+- **macOS**: `.dmg` installer
+- **Linux**: `.AppImage`, `.deb`, or `.rpm`
+
+### First Run
+
+1. Launch the application
+2. The app will download the required AI models (~10MB) on first run
+3. Add folders you want to analyze
+4. The app processes files in the background when your computer is idle
 
 ## Features
 
-- File explorer interface for selecting and processing folders
-- Local AI processing using LLMs and VLMs
-- Background processing with idle detection
-- SQLite database for storing processing state and metadata
-- Cross-platform system tray integration
-- Remote API integration for user authentication and model updates
+### Privacy First
+All file processing happens locally on your computer. Your files are never uploaded anywhere.
 
-## Development Setup
+### Smart Background Processing
+The app detects when your computer is idle and processes files during those times, ensuring it never impacts your work.
+
+### File Analysis
+- **Documents**: Analyzes text content for quality, readability, and value
+- **Images**: Uses vision AI to understand and categorize images
+- **Metadata**: Generates SHA-3 hashes and detailed file metadata
+
+### System Tray
+Runs quietly in your system tray with easy access to controls and status.
+
+## For Developers
 
 ### Prerequisites
 
-- Node.js (version 16.x or higher)
-- npm (version 8.x or higher) or yarn (version 1.x or higher)
-- Python (version 3.8 or higher) - Required for node-llama-cpp
-- Build tools (gcc, g++, make, etc.)
+- Node.js 18+
+- npm or yarn
+- Python 3.8+ (for native modules)
 
-### Installation
+### Development Setup
 
-1. Clone the repository:
-   ```bash
-   git clone <repository-url>
-   cd dmt
-   ```
-
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-
-### Running the Application
-
-During development:
 ```bash
+# Clone the repository
+git clone https://github.com/ipto-ai/ipto-dmt.git
+cd ipto-dmt
+
+# Install dependencies
+npm install
+
+# Run in development mode
 npm run dev
 ```
 
-## Project Structure
+### Building
 
+```bash
+# Build for your current platform
+npm run build
+
+# Build for specific platforms
+npm run build:win
+npm run build:mac
+npm run build:linux
 ```
-dmt/
-├── src/
-│   ├── main/           # Main Electron process
-│   ├── renderer/       # Renderer process (UI)
-│   ├── preload/        # Preload scripts
-│   └── assets/         # Static assets
-├── models/             # Local AI model files
-│   ├── llm/            # LLM model files
-│   └── vlm/            # VLM model files
-├── data/               # Local data storage
-├── docs/               # Documentation files
-├── package.json        # Project dependencies and scripts
-└── README.md           # Project overview
-```
+
+See [docs/SETUP.md](./docs/SETUP.md) for detailed development setup instructions.
 
 ## Documentation
 
-For detailed documentation, please refer to the [docs](./docs) directory:
-
-- [TODO.md](./docs/TODO.md) - Project tasks and milestones
-- [PROGRESS.md](./docs/PROGRESS.md) - Implementation progress tracking
-- [TECHNICAL.md](./docs/TECHNICAL.md) - Technical specifications
-- [SETUP.md](./docs/SETUP.md) - Setup and installation guide
-
-## Contributing
-
-Please refer to the TODO list and current progress status before starting work on any features. All contributions should align with the technical specifications outlined in the documentation.
+- [Setup Guide](./docs/SETUP.md) - Development environment setup
+- [Configuration](./docs/CONFIGURATION.md) - Configuration options and environments
+- [Architecture](./docs/architecture/system-overview.md) - Technical architecture overview
 
 ## License
 
-This project is licensed under the MIT License.
+MIT License - see [LICENSE](./LICENSE) for details.

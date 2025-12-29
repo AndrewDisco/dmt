@@ -8,6 +8,10 @@
     "environment": "development",
     "logLevel": "debug"
   },
+  "build": {
+    "type": "development",
+    "id": null
+  },
   "features": {
     "telemetry": false,
     "autoUpdate": false,
