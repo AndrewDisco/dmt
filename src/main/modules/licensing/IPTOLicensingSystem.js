@@ -14,7 +14,7 @@ class IPTOLicensingSystem extends EventEmitter {
       defaultLicenseVersion: '1.0',
       keySize: 2048,
       signatureAlgorithm: 'RSA-SHA256',
-      hashAlgorithm: 'sha3-256',
+      hashAlgorithm: 'sha256',
       ...config
     };
 

@@ -3,7 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const DatabaseManager = require('./modules/database/DatabaseManager');
+const { requireDatabase, closeDatabase } = require('./database');
+const { files, processingQueue: dqProcessingQueue } = require('./database/schema');
 const FileWatcher = require('./modules/filewatch/FileWatcher');
 const ProcessingQueue = require('./modules/queue/ProcessingQueue');
 const BackgroundWorker = require('./modules/worker/BackgroundWorker');
@@ -12,11 +13,11 @@ const LLMProcessor = require('./modules/llm/LLMProcessor');
 const VLMProcessor = require('./modules/vlm/VLMProcessor');
 const ScoringModule = require('./modules/scoring/ScoringModule');
 const { scanDirectory } = require('./fileProcessor');
+const { eq, and, sql } = require('drizzle-orm');
 
 class MainOrchestrator extends EventEmitter {
   constructor({ powerMonitor = null } = {}) {
     super();
-    this.databaseManager = null;
     this.db = null;
     this.fileWatcher = null;
     this.processingQueue = null;
@@ -37,8 +38,7 @@ class MainOrchestrator extends EventEmitter {
   }
 
   async initialize({ folders = [], llamaInstance = null, vlmInstance = null } = {}) {
-    this.databaseManager = new DatabaseManager();
-    this.db = this.databaseManager.initialize();
+    this.db = requireDatabase();
     this.fileWatcher = new FileWatcher();
     this.processingQueue = new ProcessingQueue(this.db);
     this.fileParser = new FileParser();
@@ -53,7 +53,6 @@ class MainOrchestrator extends EventEmitter {
 
     if (!this.backgroundWorker) {
       this.backgroundWorker = new BackgroundWorker({
-        databaseManager: this.databaseManager,
         db: this.db,
         queue: this.processingQueue,
         fileParser: this.fileParser,
@@ -114,11 +113,18 @@ class MainOrchestrator extends EventEmitter {
       if (stats.isDirectory()) {
         return;
       }
-      let record = await this.databaseManager.getFileRecordByPath(this.db, filePath);
+      let record = await this.db.query.files.findFirst({
+        where: eq(files.filepath, filePath)
+      });
 
       if (!record) {
-        await this.databaseManager.addFileToDatabase(this.db, filePath);
-        record = await this.databaseManager.getFileRecordByPath(this.db, filePath);
+        await this.db.insert(files).values({
+          filepath: filePath,
+          lastSeenAt: new Date()
+        });
+        record = await this.db.query.files.findFirst({
+          where: eq(files.filepath, filePath)
+        });
         if (emit) {
           this.emit('file-added', { filePath, action: 'added' });
         }
@@ -126,12 +132,15 @@ class MainOrchestrator extends EventEmitter {
         this.emit('file-modified', { filePath, action: reason === 'initial-sync' ? 'discovered' : 'modified' });
       }
 
-      const lastSeenAt = new Date().toISOString();
-      await this.databaseManager.markFileSeen(this.db, filePath, lastSeenAt);
+      await this.db.update(files)
+        .set({ lastSeenAt: new Date() })
+        .where(eq(files.filepath, filePath));
 
       const needsProcessing = this.shouldQueueForProcessing(record, stats);
       if (needsProcessing) {
-        await this.databaseManager.updateFileProcessingStatus(this.db, filePath, 'pending');
+        await this.db.update(files)
+          .set({ processingStatus: 'pending' })
+          .where(eq(files.filepath, filePath));
         await this.processingQueue.addToQueue(record.id, {
           reason,
           queuedAt: new Date().toISOString()
@@ -165,7 +174,7 @@ class MainOrchestrator extends EventEmitter {
       return true;
     }
 
-    if (!record.sha3_hash) {
+    if (!record.file_hash) {
       return true;
     }
 
@@ -228,7 +237,9 @@ class MainOrchestrator extends EventEmitter {
 
   async handleFileRemoval(filePath) {
     this.emit('file-removed', { filePath, action: 'removed' });
-    await this.databaseManager.updateFileProcessingStatus(this.db, filePath, 'removed');
+    await this.db.update(files)
+      .set({ processingStatus: 'removed' })
+      .where(eq(files.filepath, filePath));
   }
 
   async setLlamaInstance(llamaInstance) {
@@ -275,11 +286,13 @@ class MainOrchestrator extends EventEmitter {
   }
 
   async getPendingItems(limit = null) {
-    return this.databaseManager.getPendingFiles(this.db, limit);
+    return this.processingQueue.getPendingFiles(limit);
   }
 
   async getFileMetadata(filePath) {
-    const record = await this.databaseManager.getFileRecordByPath(this.db, filePath);
+    const record = await this.db.query.files.findFirst({
+      where: eq(files.filepath, filePath)
+    });
     const stats = await this.safeStat(filePath);
 
     if (!record && !stats) {
@@ -289,27 +302,33 @@ class MainOrchestrator extends EventEmitter {
     const meta = {
       path: filePath,
       name: path.basename(filePath),
-      size: stats ? stats.size : record?.file_size || 0,
-      created: stats ? stats.birthtime : record?.created_at,
-      modified: stats ? stats.mtime : record?.source_modified_at,
-      processingStatus: record?.processing_status || 'pending',
-      qualityScore: record?.quality_score || null,
-      fileType: record?.file_type || null,
+      size: stats ? stats.size : record?.fileSize || 0,
+      created: stats ? stats.birthtime : record?.createdAt,
+      modified: stats ? stats.mtime : record?.sourceModifiedAt,
+      processingStatus: record?.processingStatus || 'pending',
+      qualityScore: record?.qualityScore || null,
+      fileType: record?.fileType || null,
       annotations: record?.annotation || null,
-      sha3: record?.sha3_hash || null,
-      lastProcessed: record?.processed_at || record?.updated_at || null
+      fileHash: record?.fileHash || null,
+      lastProcessed: record?.processedAt || record?.updatedAt || null
     };
 
     return meta;
   }
 
   async setAnnotation(filePath, annotation) {
-    await this.databaseManager.setFileAnnotation(this.db, filePath, annotation);
+    await this.db.update(files)
+      .set({ annotation, updatedAt: new Date() })
+      .where(eq(files.filepath, filePath));
     this.emit('annotation-updated', { filePath, annotation });
   }
 
   async getAnnotation(filePath) {
-    return this.databaseManager.getFileAnnotation(this.db, filePath);
+    const record = await this.db.query.files.findFirst({
+      where: eq(files.filepath, filePath),
+      columns: ['annotation']
+    });
+    return record?.annotation || null;
   }
 
   async removeFolder(folderPath) {
@@ -322,9 +341,7 @@ class MainOrchestrator extends EventEmitter {
     for (const folder of Array.from(this.watchedFolders.keys())) {
       await this.stopWatchingFolder(folder);
     }
-    if (this.databaseManager) {
-      this.databaseManager.close();
-    }
+    closeDatabase();
   }
 
   async safeStat(filePath) {

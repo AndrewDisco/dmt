@@ -61,11 +61,10 @@ function isSupportedFileType(filePath) {
   return documentExtensions.includes(ext) || imageExtensions.includes(ext);
 }
 
-// Function to generate SHA-3 hash of a file
-function generateSHA3Hash(filePath) {
+// Function to generate SHA-256 hash of a file
+function generateFileHash(filePath) {
   try {
     const fileBuffer = fs.readFileSync(filePath);
-    // Use 'sha256' as a fallback since SHA-3 might not be available in Electron's Node.js environment
     const hashSum = crypto.createHash('sha256');
     hashSum.update(fileBuffer);
     return hashSum.digest('hex');
@@ -113,7 +112,7 @@ function getFileType(filePath) {
 
 module.exports = {
   scanDirectory,
-  generateSHA3Hash,
+  generateFileHash,
   getFileMetadata,
   getFileType,
   isSupportedFileType

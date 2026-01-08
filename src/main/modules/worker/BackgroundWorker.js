@@ -1,17 +1,12 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { files, processingErrors } = require('../../database/schema');
+const { eq } = require('drizzle-orm');
 
 function createHashStream(filePath) {
   return new Promise((resolve, reject) => {
-    let hash;
-    try {
-      hash = crypto.createHash('sha3-256');
-    } catch (err) {
-      // Fallback for environments without sha3 support
-      hash = crypto.createHash('sha256');
-    }
-
+    const hash = crypto.createHash('sha256');
     const stream = fs.createReadStream(filePath);
     stream.on('data', (chunk) => hash.update(chunk));
     stream.on('end', () => resolve(hash.digest('hex')));
@@ -21,7 +16,6 @@ function createHashStream(filePath) {
 
 class BackgroundWorker {
   constructor({
-    databaseManager,
     db,
     queue,
     fileParser,
@@ -33,7 +27,6 @@ class BackgroundWorker {
     concurrency = 2,
     intervalMs = 5000
   }) {
-    this.dbManager = databaseManager;
     this.db = db;
     this.queue = queue;
     this.fileParser = fileParser;
@@ -146,7 +139,11 @@ class BackgroundWorker {
 
   async handleProcessingError(queueItem, error) {
     try {
-      await this.dbManager.logFileProcessingError(this.db, queueItem.filepath, error.message || String(error));
+      await this.db.insert(processingErrors).values({
+        filePath: queueItem.filepath,
+        errorMessage: error.message || String(error),
+        createdAt: new Date()
+      });
     } catch (logErr) {
       console.error('Failed to log processing error:', logErr);
     }
@@ -241,7 +238,48 @@ class BackgroundWorker {
       lastSeenAt: processedAt
     };
 
-    await this.dbManager.saveFileProcessingRecord(this.db, filePath, recordData);
+    // Upsert: update if exists, insert if not
+    const existing = await this.db.query.files.findFirst({
+      where: eq(files.filepath, filePath)
+    });
+
+    if (existing) {
+      await this.db.update(files)
+        .set({
+          fileHash: recordData.hash,
+          fileSize: recordData.size,
+          processingStatus: 'completed',
+          qualityScore: recordData.qualityScore,
+          summary: recordData.summary,
+          fileType: recordData.fileType,
+          processingMethod: recordData.processingMethod,
+          textLength: recordData.textLength,
+          chunkCount: recordData.chunkCount,
+          pageCount: recordData.pageCount,
+          sourceModifiedAt: recordData.sourceModifiedAt,
+          processedAt: recordData.processedAt,
+          lastSeenAt: recordData.lastSeenAt,
+          updatedAt: new Date()
+        })
+        .where(eq(files.id, existing.id));
+    } else {
+      await this.db.insert(files).values({
+        filepath: filePath,
+        fileHash: recordData.hash,
+        fileSize: recordData.size,
+        processingStatus: 'completed',
+        qualityScore: recordData.qualityScore,
+        summary: recordData.summary,
+        fileType: recordData.fileType,
+        processingMethod: recordData.processingMethod,
+        textLength: recordData.textLength,
+        chunkCount: recordData.chunkCount,
+        pageCount: recordData.pageCount,
+        sourceModifiedAt: recordData.sourceModifiedAt,
+        processedAt: recordData.processedAt,
+        lastSeenAt: recordData.lastSeenAt
+      });
+    }
 
     return {
       qualityScore,

@@ -4,7 +4,9 @@ const chokidar = require('chokidar');
 const { createHash } = require('crypto');
 const { promisify } = require('util');
 const os = require('os');
-const { saveFileProcessingRecord, logFileProcessingError } = require('./database');
+const { requireDatabase } = require('./database');
+const { files, processingErrors } = require('./database/schema');
+const { eq } = require('drizzle-orm');
 const FileParser = require('./modules/parsing/FileParser');
 
 // Promisify fs functions for easier async/await usage
@@ -14,7 +16,7 @@ const stat = promisify(fs.stat);
 // File processing manager with chunking and system monitoring
 class FileProcessingManager {
   constructor(database, llamaInstance, mainWindow, powerMonitor = null) {
-    this.db = database;
+    this.db = database || requireDatabase();
     this.llamaInstance = llamaInstance;
     this.mainWindow = mainWindow;
     this.powerMonitor = powerMonitor;
@@ -612,19 +614,47 @@ Summary:`;
   // Save file processing result to database
   async saveFileResult(filePath, data) {
     try {
-      // Persist to database
-      await saveFileProcessingRecord(this.db, filePath, {
-        hash: data.hash,
-        size: data.size,
-        processingStatus: 'completed',
-        qualityScore: data.qualityScore,
-        summary: data.summary,
-        fileType: data.fileType,
-        processingMethod: data.processingMethod,
-        textLength: data.textLength,
-        chunkCount: data.chunkCount,
-        pageCount: data.pageCount
+      // Check if file exists
+      const existing = await this.db.query.files.findFirst({
+        where: eq(files.filepath, filePath)
       });
+
+      if (existing) {
+        await this.db.update(files)
+          .set({
+            fileHash: data.hash,
+            fileSize: data.size,
+            processingStatus: 'completed',
+            qualityScore: data.qualityScore,
+            summary: data.summary,
+            fileType: data.fileType,
+            processingMethod: data.processingMethod,
+            textLength: data.textLength,
+            chunkCount: data.chunkCount,
+            pageCount: data.pageCount,
+            processedAt: new Date(),
+            lastSeenAt: new Date(),
+            updatedAt: new Date()
+          })
+          .where(eq(files.id, existing.id));
+      } else {
+        await this.db.insert(files).values({
+          filepath: filePath,
+          fileHash: data.hash,
+          fileSize: data.size,
+          processingStatus: 'completed',
+          qualityScore: data.qualityScore,
+          summary: data.summary,
+          fileType: data.fileType,
+          processingMethod: data.processingMethod,
+          textLength: data.textLength,
+          chunkCount: data.chunkCount,
+          pageCount: data.pageCount,
+          processedAt: new Date(),
+          lastSeenAt: new Date()
+        });
+      }
+
       // Notify renderer with a result event as well
       this.sendRealTimeUpdate('file-result', { filePath, data });
     } catch (error) {
@@ -664,7 +694,11 @@ Summary:`;
   // Log processing error to database
   async logProcessingError(filePath, errorMessage) {
     try {
-      await logFileProcessingError(this.db, filePath, errorMessage);
+      await this.db.insert(processingErrors).values({
+        filePath,
+        errorMessage,
+        createdAt: new Date()
+      });
     } catch (error) {
       console.error(`Error logging error for ${filePath}:`, error);
     }
