@@ -3,6 +3,10 @@ const path = require('path');
 const os = require('os');
 const { execSync } = require('child_process');
 
+// Embedded fallback icon (1x1 purple pixel, can be resized)
+// This is a minimal valid PNG with a solid color
+const FALLBACK_ICON_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAEklEQVR42mP4z8Dwn2E4AAB25APh2dpbngAAAABJRU5ErkJggg==';
+
 // System tray manager
 class SystemTrayManager {
   constructor(mainWindow) {
@@ -10,9 +14,11 @@ class SystemTrayManager {
     this.tray = null;
     this.isProcessing = false;
     this.filesProcessed = 0;
+    this.pendingCount = 0;
     this.isPaused = false;
     this.platform = os.platform();
     this.hasSystemTraySupport = this.checkSystemTraySupport();
+    this.trayClickHandler = null;
   }
 
   // Check if system tray is supported on this platform
@@ -28,23 +34,31 @@ class SystemTrayManager {
 
       console.log(`Linux Desktop Environment: ${desktop}, Session: ${gdmsession}`);
 
-      // Known environments with poor/no tray support
-      const noTrayEnvironments = [
-        'ubuntu:GNOME', 'GNOME', 'gnome', 'ubuntu',
-        'pop:GNOME', 'zorin:GNOME', 'fedora:GNOME'
-      ];
+      // Modern Electron uses StatusNotifierItem (AppIndicator protocol) by default
+      // which works on most modern Linux distros including:
+      // - GNOME Shell with StatusNotifierIndicator extension
+      // - KDE Plasma
+      // - XFCE
+      // - MATE
+      // - Cinnamon
+      // - LXQt
+      // - Budgie
+      // - Pantheon
 
-      // Known environments with good tray support
+      // Known environments with good tray support (StatusNotifierItem)
       const goodTrayEnvironments = [
-        'KDE', 'kde', 'XFCE', 'xfce', 'MATE', 'mate',
-        'Cinnamon', 'cinnamon', 'LXDE', 'lxde', 'LXQt', 'lxqt'
+        'KDE', 'kde', 'Plasma', 'plasma',
+        'XFCE', 'xfce',
+        'MATE', 'mate',
+        'Cinnamon', 'cinnamon',
+        'LXDE', 'lxde', 'LXQt', 'lxqt',
+        'Budgie', 'budgie',
+        'Pantheon', 'pantheon',
+        'GNOME', 'gnome',  // Works with StatusNotifierIndicator extension
+        'ubuntu:GNOME', 'Ubuntu', 'ubuntu',  // Works on Ubuntu with extensions
+        'pop:GNOME',  // Pop!_OS
+        'zorin:GNOME', 'fedora:GNOME'
       ];
-
-      // Check if current environment is known to have poor tray support
-      const hasNoTray = noTrayEnvironments.some(env =>
-        desktop.toLowerCase().includes(env.toLowerCase()) ||
-        gdmsession.toLowerCase().includes(env.toLowerCase())
-      );
 
       // Check if current environment is known to have good tray support
       const hasGoodTray = goodTrayEnvironments.some(env =>
@@ -52,13 +66,8 @@ class SystemTrayManager {
         gdmsession.toLowerCase().includes(env.toLowerCase())
       );
 
-      if (hasNoTray) {
-        console.log('Desktop environment detected with limited tray support, using fallback methods');
-        return false;
-      }
-
       if (hasGoodTray) {
-        console.log('Desktop environment detected with good tray support');
+        console.log('Desktop environment detected with good tray support (StatusNotifierItem/AppIndicator)');
         return true;
       }
 
@@ -67,18 +76,21 @@ class SystemTrayManager {
         const processes = execSync('ps aux', { encoding: 'utf8' });
         const hasTrayProcess = processes.includes('tray') ||
                               processes.includes('systray') ||
-                              processes.includes('panel');
+                              processes.includes('panel') ||
+                              processes.includes('waybar') ||
+                              processes.includes('polybar') ||
+                              processes.includes('dock');
 
         console.log(`System tray process detection: ${hasTrayProcess ? 'found' : 'not found'}`);
         return hasTrayProcess;
       } catch (e) {
-        console.log('Could not detect system tray processes, assuming no support');
-        return false;
+        console.log('Could not detect system tray processes, assuming tray is supported');
+        return true; // Assume support on unknown environments
       }
 
     } catch (error) {
-      console.log('Error detecting Linux tray support, assuming no support:', error.message);
-      return false;
+      console.log('Error detecting Linux tray support, assuming support:', error.message);
+      return true; // Assume support on error
     }
   }
 
@@ -105,36 +117,48 @@ class SystemTrayManager {
       if (require('fs').existsSync(iconPath)) {
         icon = nativeImage.createFromPath(iconPath);
         // Resize for better visibility on different platforms
-        if (platform === 'darwin') {
+        if (this.platform === 'darwin') {
           icon = icon.resize({ width: 20, height: 20 });
         } else {
           icon = icon.resize({ width: 16, height: 16 });
         }
       } else {
         console.log('Icon file not found at:', iconPath);
-        console.log('Using fallback empty icon');
-        // Use a simple empty icon as fallback
-        icon = nativeImage.createEmpty();
+        console.log('Using embedded fallback icon');
+        // Use embedded base64 icon as fallback
+        try {
+          icon = nativeImage.createFromDataURL(`data:image/png;base64,${FALLBACK_ICON_BASE64}`);
+          if (this.platform === 'darwin') {
+            icon = icon.resize({ width: 20, height: 20 });
+          } else {
+            icon = icon.resize({ width: 16, height: 16 });
+          }
+        } catch (e) {
+          console.error('Failed to load fallback icon:', e);
+          // Last resort: try empty icon
+          icon = nativeImage.createEmpty();
+        }
       }
       
       // Create tray
       this.tray = new Tray(icon);
-      
+
       // Set initial tooltip
       this.updateTooltip();
-      
+
       // Create initial context menu
       this.updateContextMenu();
-      
-      // Handle tray click
-      this.tray.on('click', () => {
-        if (this.mainWindow.isVisible()) {
-          this.mainWindow.hide();
-        } else {
-          this.mainWindow.show();
+
+      // Handle tray click - single click shows window
+      this.trayClickHandler = () => {
+        if (this.mainWindow.isMinimized()) {
+          this.mainWindow.restore();
         }
-      });
-      
+        this.mainWindow.show();
+        this.mainWindow.focus();
+      };
+      this.tray.on('click', this.trayClickHandler);
+
       console.log('System tray created successfully');
       return true;
     } catch (error) {
@@ -235,6 +259,10 @@ class SystemTrayManager {
           enabled: false
         },
         {
+          label: `Pending Items: ${this.pendingCount}`,
+          enabled: false
+        },
+        {
           type: 'separator'
         },
         {
@@ -292,7 +320,7 @@ class SystemTrayManager {
         status = 'Processing';
       }
 
-      const tooltip = `IPTO.AI Data Management Tool\nStatus: ${status}\nFiles Processed: ${this.filesProcessed}`;
+      const tooltip = `IPTO.AI Data Management Tool\nStatus: ${status}\nFiles Processed: ${this.filesProcessed}\nPending: ${this.pendingCount}`;
       this.tray.setToolTip(tooltip);
     } catch (error) {
       console.error('Error updating tray tooltip:', error);
@@ -310,17 +338,50 @@ class SystemTrayManager {
     }
   }
 
+  // Set badge/counter for pending items
+  // macOS: Uses setBadge, Linux: Shows in tooltip, Windows: Tooltip
+  setBadge(count) {
+    try {
+      this.pendingCount = count;
+
+      // Platform-specific badge display
+      if (this.tray) {
+        if (this.platform === 'darwin') {
+          // macOS: Use built-in badge
+          if (count > 0) {
+            this.tray.setBadge(count.toString());
+          } else {
+            this.tray.setBadge('');
+          }
+        }
+        // Linux and Windows: Tooltip already shows pending count
+      }
+
+      // Update context menu and tooltip
+      if (this.tray) {
+        this.updateTooltip();
+        this.updateContextMenu();
+      }
+    } catch (error) {
+      console.error('Error setting badge:', error);
+    }
+  }
+
   // Update processing status
-  updateProcessingStatus(isProcessing, isPaused = false, filesProcessed = 0) {
+  updateProcessingStatus(isProcessing, isPaused = false, filesProcessed = 0, pendingCount = null) {
     const previousStatus = {
       isProcessing: this.isProcessing,
       isPaused: this.isPaused,
-      filesProcessed: this.filesProcessed
+      filesProcessed: this.filesProcessed,
+      pendingCount: this.pendingCount
     };
 
     this.isProcessing = isProcessing;
     this.isPaused = isPaused;
     this.filesProcessed = filesProcessed;
+    if (pendingCount !== null) {
+      this.pendingCount = pendingCount;
+    }
 
     // Update tray if available
     if (this.tray) {
@@ -347,10 +408,17 @@ class SystemTrayManager {
     try {
       if (this.tray && this.platform !== 'linux') {
         // Use tray balloon on Windows/macOS
+        // Note: getIcon() may not be available on all platforms
+        let icon = null;
+        try {
+          icon = this.tray.getIcon() || undefined;
+        } catch (e) {
+          // Icon retrieval failed, continue without icon
+        }
         this.tray.displayBalloon({
           title: title,
           content: message,
-          icon: this.tray.getIcon()
+          icon: icon
         });
       } else {
         // Use desktop notification on Linux or when tray is not available
@@ -374,12 +442,23 @@ class SystemTrayManager {
           silent: false
         });
 
-        notification.on('click', () => {
+        // Click handler - focus window
+        const clickHandler = () => {
           if (this.mainWindow) {
             this.mainWindow.show();
             this.mainWindow.focus();
           }
-        });
+        };
+        notification.on('click', clickHandler);
+
+        // Cleanup handler - remove listeners when notification closes
+        const closeHandler = () => {
+          notification.removeListener('click', clickHandler);
+          notification.removeListener('close', closeHandler);
+          notification.removeListener('failed', closeHandler);
+        };
+        notification.on('close', closeHandler);
+        notification.on('failed', closeHandler);
 
         notification.show();
         console.log(`Desktop notification shown: ${title}`);
@@ -395,6 +474,12 @@ class SystemTrayManager {
   destroyTray() {
     try {
       if (this.tray) {
+        // Remove all event listeners before destroying
+        if (this.trayClickHandler) {
+          this.tray.removeListener('click', this.trayClickHandler);
+          this.trayClickHandler = null;
+        }
+        this.tray.removeAllListeners();
         this.tray.destroy();
         this.tray = null;
         console.log('System tray destroyed');
@@ -405,6 +490,7 @@ class SystemTrayManager {
         try {
           const { globalShortcut } = require('electron');
           globalShortcut.unregister('CommandOrControl+Alt+D');
+          globalShortcut.unregisterAll();
           console.log('Global shortcuts unregistered');
         } catch (error) {
           console.error('Error unregistering global shortcuts:', error);

@@ -1,44 +1,45 @@
-import Database from 'better-sqlite3';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import path from 'path';
-import fs from 'fs';
+const Database = require('better-sqlite3');
+const { drizzle } = require('drizzle-orm/better-sqlite3');
+const { migrate } = require('drizzle-orm/better-sqlite3/migrator');
+const path = require('path');
+const fs = require('fs');
 
 // Current app version - increment when schema changes
 const APP_VERSION = '1.0.0';
 
 // Database path helper - same logic as before
-export function getDatabasePath(): string {
+function getDatabasePath() {
   try {
     const { app } = require('electron');
     const userDataPath = app.getPath('userData');
     return path.join(userDataPath, 'data', 'dmt.db');
   } catch (error) {
     // Fallback for non-Electron environments
-    const tempPath = path.join(require('os').tmpdir(), 'dmt');
+    const os = require('os');
+    const tempPath = path.join(os.tmpdir(), 'dmt');
     return path.join(tempPath, 'data', 'dmt.db');
   }
 }
 
 // Database singleton
-let _db: ReturnType<typeof drizzle> | null = null;
-let _sqlite: Database.Database | null = null;
+let _db = null;
+let _sqlite = null;
 
-export function getDatabase(): ReturnType<typeof drizzle> {
+function getDatabase() {
   if (!_db) {
     throw new Error('Database not initialized. Call initializeDatabase() first.');
   }
   return _db;
 }
 
-export function getRawDatabase(): Database.Database {
+function getRawDatabase() {
   if (!_sqlite) {
     throw new Error('Database not initialized. Call initializeDatabase() first.');
   }
   return _sqlite;
 }
 
-export function initializeDatabase(): ReturnType<typeof drizzle> {
+function initializeDatabase() {
   if (_db) {
     return _db;
   }
@@ -69,7 +70,6 @@ export function initializeDatabase(): ReturnType<typeof drizzle> {
   _db = drizzle(_sqlite);
 
   // Check if migrations need to run based on app version
-  // The 'migrations' table tracks applied migrations, with version as primary key
   const needsMigration = checkIfMigrationNeeded(_db);
 
   if (needsMigration) {
@@ -97,17 +97,18 @@ export function initializeDatabase(): ReturnType<typeof drizzle> {
   return _db;
 }
 
-function checkIfMigrationNeeded(db: ReturnType<typeof drizzle>): boolean {
+function checkIfMigrationNeeded(db) {
   try {
     // Check if this app version has been applied
-    // The migrations table has a 'version' column we use for tracking
+    const { eq } = require('drizzle-orm');
+    const { migrations } = require('./schema');
+
     const result = db.query.migrations.findFirst({
       where: (migrations, { eq }) => eq(migrations.version, 'app_version')
     });
 
     if (!result) {
       // First install or migration table doesn't exist yet
-      // Create migrations table if it doesn't exist
       const sqlite = getRawDatabase();
       sqlite.exec(`
         CREATE TABLE IF NOT EXISTS migrations (
@@ -135,7 +136,7 @@ function checkIfMigrationNeeded(db: ReturnType<typeof drizzle>): boolean {
 
 // Initialize on module load
 let _initialized = false;
-export function requireDatabase(): ReturnType<typeof drizzle> {
+function requireDatabase() {
   if (!_initialized) {
     initializeDatabase();
     _initialized = true;
@@ -143,7 +144,7 @@ export function requireDatabase(): ReturnType<typeof drizzle> {
   return getDatabase();
 }
 
-export function closeDatabase(): void {
+function closeDatabase() {
   if (_sqlite) {
     _sqlite.close();
     _sqlite = null;
@@ -154,4 +155,14 @@ export function closeDatabase(): void {
 }
 
 // Export schema for queries
-export * from './schema';
+const schema = require('./schema');
+
+module.exports = {
+  getDatabasePath,
+  getDatabase,
+  getRawDatabase,
+  initializeDatabase,
+  requireDatabase,
+  closeDatabase,
+  ...schema
+};

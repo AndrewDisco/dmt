@@ -1,9 +1,9 @@
-import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core';
-import { sql } from 'drizzle-orm';
+const { sqliteTable, text, integer, real } = require('drizzle-orm/sqlite-core');
+const { sql } = require('drizzle-orm');
 
 // ============== Core Tables ==============
 
-export const files = sqliteTable('files', {
+const files = sqliteTable('files', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   filepath: text('filepath').unique(),
   parentFolderId: integer('parent_folder_id'),
@@ -25,7 +25,7 @@ export const files = sqliteTable('files', {
   updatedAt: integer('updated_at', { mode: 'timestamp' }).default(sql`(strftime('%s', 'now'))`),
 });
 
-export const processingQueue = sqliteTable('processing_queue', {
+const processingQueue = sqliteTable('processing_queue', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   fileId: integer('file_id').references(() => files.id),
   status: text('status'), // pending, processing, completed, failed
@@ -35,7 +35,7 @@ export const processingQueue = sqliteTable('processing_queue', {
   processedAt: integer('processed_at', { mode: 'timestamp' }),
 });
 
-export const manifests = sqliteTable('manifests', {
+const manifests = sqliteTable('manifests', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   fileId: integer('file_id').references(() => files.id),
   filename: text('filename'),
@@ -46,7 +46,7 @@ export const manifests = sqliteTable('manifests', {
   createdAt: integer('created_at', { mode: 'timestamp' }).default(sql`(strftime('%s', 'now'))`),
 });
 
-export const models = sqliteTable('models', {
+const models = sqliteTable('models', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   modelType: text('model_type'), // 'llm' or 'vlm'
   modelName: text('model_name'),
@@ -56,14 +56,14 @@ export const models = sqliteTable('models', {
   lastUpdated: integer('last_updated', { mode: 'timestamp' }),
 });
 
-export const processingErrors = sqliteTable('processing_errors', {
+const processingErrors = sqliteTable('processing_errors', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   filePath: text('file_path'),
   errorMessage: text('error_message'),
   createdAt: integer('created_at', { mode: 'timestamp' }).default(sql`(strftime('%s', 'now'))`),
 });
 
-export const migrations = sqliteTable('migrations', {
+const migrations = sqliteTable('migrations', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   version: text('version'),
   description: text('description'),
@@ -72,7 +72,7 @@ export const migrations = sqliteTable('migrations', {
 
 // ============== Quality Metrics Tables ==============
 
-export const textQualityMetrics = sqliteTable('text_quality_metrics', {
+const textQualityMetrics = sqliteTable('text_quality_metrics', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   fileId: integer('file_id').references(() => files.id).unique(),
 
@@ -114,7 +114,7 @@ export const textQualityMetrics = sqliteTable('text_quality_metrics', {
   analysisTimestamp: integer('analysis_timestamp', { mode: 'timestamp' }).default(sql`(strftime('%s', 'now'))`),
 });
 
-export const performanceMetrics = sqliteTable('performance_metrics', {
+const performanceMetrics = sqliteTable('performance_metrics', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   fileId: integer('file_id').references(() => files.id),
   processingStage: text('processing_stage'), // 'parsing', 'llm-analysis', 'vlm-analysis', 'scoring', 'licensing'
@@ -128,7 +128,7 @@ export const performanceMetrics = sqliteTable('performance_metrics', {
 
 // ============== Licensing Tables ==============
 
-export const iptoLicenses = sqliteTable('ipto_licenses', {
+const iptoLicenses = sqliteTable('ipto_licenses', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   licenseId: text('license_id').unique().notNull(),
   fileId: integer('file_id').references(() => files.id),
@@ -188,13 +188,11 @@ export const iptoLicenses = sqliteTable('ipto_licenses', {
   lastVerifiedAt: integer('last_verified_at', { mode: 'timestamp' }),
   usageCount: integer('usage_count').default(0),
   lastAccessedAt: integer('last_accessed_at', { mode: 'timestamp' }),
-
-  // Unique constraint
 }, (table) => ({
-  fileVersionIdx: { fileId: table.fileId, licenseVersion: table.licenseVersion },
+  fileVersionIdx: { columns: [table.fileId, table.licenseVersion] },
 }));
 
-export const licenseTransfers = sqliteTable('license_transfers', {
+const licenseTransfers = sqliteTable('license_transfers', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   licenseId: text('license_id').references(() => iptoLicenses.licenseId),
   transferId: text('transfer_id').unique().notNull(),
@@ -209,7 +207,7 @@ export const licenseTransfers = sqliteTable('license_transfers', {
   transferredAt: integer('transferred_at', { mode: 'timestamp' }).notNull(),
 });
 
-export const licenseUsageLog = sqliteTable('license_usage_log', {
+const licenseUsageLog = sqliteTable('license_usage_log', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   licenseId: text('license_id').references(() => iptoLicenses.licenseId),
   usageType: text('usage_type').notNull(), // 'view', 'download', 'modify', 'distribute', 'commercial-use'
@@ -223,7 +221,7 @@ export const licenseUsageLog = sqliteTable('license_usage_log', {
   timestamp: integer('timestamp', { mode: 'timestamp' }).default(sql`(strftime('%s', 'now'))`),
 });
 
-export const licenseRevocations = sqliteTable('license_revocations', {
+const licenseRevocations = sqliteTable('license_revocations', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   licenseId: text('license_id').references(() => iptoLicenses.licenseId),
   revocationId: text('revocation_id').unique().notNull(),
@@ -236,7 +234,7 @@ export const licenseRevocations = sqliteTable('license_revocations', {
 
 // ============== Value Rating Tables ==============
 
-export const fileValueRatings = sqliteTable('file_value_ratings', {
+const fileValueRatings = sqliteTable('file_value_ratings', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   fileId: integer('file_id').references(() => files.id).unique(),
 
@@ -283,7 +281,7 @@ export const fileValueRatings = sqliteTable('file_value_ratings', {
   reviewRequired: integer('review_required', { mode: 'boolean' }).default(false),
 });
 
-export const contentFingerprints = sqliteTable('content_fingerprints', {
+const contentFingerprints = sqliteTable('content_fingerprints', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   contentHash: text('content_hash').unique().notNull(),
   contentType: text('content_type'),
@@ -294,7 +292,7 @@ export const contentFingerprints = sqliteTable('content_fingerprints', {
   lastUpdated: integer('last_updated', { mode: 'timestamp' }).default(sql`(strftime('%s', 'now'))`),
 });
 
-export const marketIndicators = sqliteTable('market_indicators', {
+const marketIndicators = sqliteTable('market_indicators', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   contentCategory: text('content_category'), // 'code', 'documentation', 'research', 'creative', 'business'
   subcategory: text('subcategory'),
@@ -307,7 +305,7 @@ export const marketIndicators = sqliteTable('market_indicators', {
   updatedAt: integer('updated_at', { mode: 'timestamp' }).default(sql`(strftime('%s', 'now'))`),
 });
 
-export const valueAssessmentHistory = sqliteTable('value_assessment_history', {
+const valueAssessmentHistory = sqliteTable('value_assessment_history', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   fileId: integer('file_id').references(() => files.id),
   previousValue: real('previous_value'),
@@ -320,7 +318,7 @@ export const valueAssessmentHistory = sqliteTable('value_assessment_history', {
 
 // ============== Export all tables ==============
 
-export {
+module.exports = {
   files,
   processingQueue,
   manifests,
