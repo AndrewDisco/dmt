@@ -540,13 +540,67 @@ ipcMain.handle('subscribe-to-processing-updates', async (event) => {
   }
 });
 
-// Authentication IPC Handlers
-ipcMain.handle('auth:request-magic-link', async (event, email) => {
-  const { getAuthService } = require('./modules/auth/AuthService');
-  const authService = getAuthService();
-  return await authService.requestMagicLink(email);
+// Device Identification IPC Handlers
+ipcMain.handle('device:get-info', async () => {
+  const { getDeviceIdentifier } = require('./modules/device/DeviceIdentifier');
+  const deviceIdentifier = getDeviceIdentifier();
+  return await deviceIdentifier.getDevicePayload();
 });
 
+ipcMain.handle('device:get-hardware-id', async () => {
+  const { getDeviceIdentifier } = require('./modules/device/DeviceIdentifier');
+  const deviceIdentifier = getDeviceIdentifier();
+  return await deviceIdentifier.getHardwareId();
+});
+
+ipcMain.handle('device:get-installation-id', async () => {
+  const { getDeviceIdentifier } = require('./modules/device/DeviceIdentifier');
+  const deviceIdentifier = getDeviceIdentifier();
+  return deviceIdentifier.getInstallationId();
+});
+
+// Authentication IPC Handlers
+ipcMain.handle('auth:request-magic-link', async (event, email, fullName) => {
+  const { getAuthService } = require('./modules/auth/AuthService');
+  const authService = getAuthService();
+  return await authService.requestMagicLink(email, fullName);
+});
+
+ipcMain.handle('auth:start-polling', async (event, sessionToken) => {
+  const { getAuthService } = require('./modules/auth/AuthService');
+  const authService = getAuthService();
+
+  // Setup event forwarding to renderer
+  const forwardEvent = (eventName) => {
+    authService.once(eventName, (data) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(eventName, data);
+      }
+    });
+  };
+
+  forwardEvent('auth-polling-status');
+  forwardEvent('auth-polling-complete');
+  forwardEvent('auth-polling-timeout');
+  forwardEvent('auth-polling-error');
+
+  return authService.startAuthPolling(sessionToken);
+});
+
+ipcMain.handle('auth:stop-polling', async () => {
+  const { getAuthService } = require('./modules/auth/AuthService');
+  const authService = getAuthService();
+  authService.stopAuthPolling();
+  return { success: true };
+});
+
+ipcMain.handle('auth:get-polling-status', async () => {
+  const { getAuthService } = require('./modules/auth/AuthService');
+  const authService = getAuthService();
+  return authService.getPollingStatus();
+});
+
+// Legacy verify token (deprecated - kept for backwards compatibility)
 ipcMain.handle('auth:verify-token', async (event, token) => {
   const { getAuthService } = require('./modules/auth/AuthService');
   const authService = getAuthService();
@@ -563,6 +617,133 @@ ipcMain.handle('auth:get-status', async () => {
   const { getAuthService } = require('./modules/auth/AuthService');
   const authService = getAuthService();
   return await authService.getAuthStatus();
+});
+
+ipcMain.handle('auth:refresh-user', async () => {
+  const { getAuthService } = require('./modules/auth/AuthService');
+  const authService = getAuthService();
+  return await authService.refreshUserData();
+});
+
+// Telemetry IPC Handlers - Anonymous (no auth required)
+ipcMain.handle('telemetry:get-device-summary', async () => {
+  const { getTelemetryService } = require('./modules/telemetry/TelemetryService');
+  const telemetryService = getTelemetryService();
+  return await telemetryService.getDeviceSummary();
+});
+
+ipcMain.handle('telemetry:get-top-files', async (event, options) => {
+  const { getTelemetryService } = require('./modules/telemetry/TelemetryService');
+  const telemetryService = getTelemetryService();
+  return await telemetryService.getTopFiles(options);
+});
+
+ipcMain.handle('telemetry:get-claim-status', async () => {
+  const { getTelemetryService } = require('./modules/telemetry/TelemetryService');
+  const telemetryService = getTelemetryService();
+  return await telemetryService.getClaimStatus();
+});
+
+ipcMain.handle('telemetry:flush-batch', async () => {
+  const { getTelemetryService } = require('./modules/telemetry/TelemetryService');
+  const telemetryService = getTelemetryService();
+  return await telemetryService.forceFlush();
+});
+
+ipcMain.handle('telemetry:get-batch-status', async () => {
+  const { getTelemetryService } = require('./modules/telemetry/TelemetryService');
+  const telemetryService = getTelemetryService();
+  return telemetryService.getBatchStatus();
+});
+
+ipcMain.handle('telemetry:get-stats', async () => {
+  const { getTelemetryService } = require('./modules/telemetry/TelemetryService');
+  const telemetryService = getTelemetryService();
+  return telemetryService.getStats();
+});
+
+// Telemetry IPC Handlers - Authenticated
+ipcMain.handle('telemetry:get-insights', async () => {
+  const { getTelemetryService } = require('./modules/telemetry/TelemetryService');
+  const telemetryService = getTelemetryService();
+  return await telemetryService.getUserInsights();
+});
+
+ipcMain.handle('telemetry:claim-device', async () => {
+  const { getTelemetryService } = require('./modules/telemetry/TelemetryService');
+  const telemetryService = getTelemetryService();
+  return await telemetryService.claimDevice();
+});
+
+ipcMain.handle('telemetry:get-devices', async () => {
+  const { getTelemetryService } = require('./modules/telemetry/TelemetryService');
+  const telemetryService = getTelemetryService();
+  return await telemetryService.getClaimedDevices();
+});
+
+ipcMain.handle('telemetry:get-files', async (event, options) => {
+  const { getTelemetryService } = require('./modules/telemetry/TelemetryService');
+  const telemetryService = getTelemetryService();
+  return await telemetryService.getUserFiles(options);
+});
+
+// Wallet IPC Handlers
+ipcMain.handle('wallet:get-balance', async (event, forceRefresh) => {
+  const { getWalletService } = require('./modules/wallet/WalletService');
+  const walletService = getWalletService();
+  return await walletService.getBalance(forceRefresh);
+});
+
+ipcMain.handle('wallet:get-transactions', async (event, options) => {
+  const { getWalletService } = require('./modules/wallet/WalletService');
+  const walletService = getWalletService();
+  return await walletService.getTransactionHistory(options);
+});
+
+ipcMain.handle('wallet:get-summary', async () => {
+  const { getWalletService } = require('./modules/wallet/WalletService');
+  const walletService = getWalletService();
+  return await walletService.getWalletSummary();
+});
+
+// Marketplace IPC Handlers
+ipcMain.handle('marketplace:browse', async (event, options) => {
+  const { getMarketplaceService } = require('./modules/marketplace/MarketplaceService');
+  const marketplaceService = getMarketplaceService();
+  return await marketplaceService.browse(options);
+});
+
+ipcMain.handle('marketplace:get-listing', async (event, listingId) => {
+  const { getMarketplaceService } = require('./modules/marketplace/MarketplaceService');
+  const marketplaceService = getMarketplaceService();
+  return await marketplaceService.getListing(listingId);
+});
+
+ipcMain.handle('marketplace:purchase', async (event, listingId) => {
+  const { getMarketplaceService } = require('./modules/marketplace/MarketplaceService');
+  const marketplaceService = getMarketplaceService();
+  const result = await marketplaceService.purchase(listingId);
+
+  // Clear wallet cache after purchase
+  if (result.success) {
+    const { getWalletService } = require('./modules/wallet/WalletService');
+    const walletService = getWalletService();
+    walletService.clearCache();
+  }
+
+  return result;
+});
+
+ipcMain.handle('marketplace:search', async (event, query, options) => {
+  const { getMarketplaceService } = require('./modules/marketplace/MarketplaceService');
+  const marketplaceService = getMarketplaceService();
+  return await marketplaceService.search(query, options);
+});
+
+ipcMain.handle('marketplace:get-purchases', async (event, options) => {
+  const { getMarketplaceService } = require('./modules/marketplace/MarketplaceService');
+  const marketplaceService = getMarketplaceService();
+  return await marketplaceService.getMyPurchases(options);
 });
 
 // License IPC Handlers

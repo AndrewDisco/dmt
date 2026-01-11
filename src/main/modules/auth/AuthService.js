@@ -1,6 +1,7 @@
-// Authentication Service - Magic link authentication with JWT
+// Authentication Service - Magic link authentication with JWT and polling-based verification
 const { EventEmitter } = require('events');
 const { getApiClient } = require('../api/ApiClient');
+const { getDeviceIdentifier } = require('../device/DeviceIdentifier');
 const { loadConfig, saveConfig } = require('../../config');
 const os = require('os');
 
@@ -8,6 +9,13 @@ class AuthService extends EventEmitter {
   constructor() {
     super();
     this.apiClient = getApiClient();
+    this.deviceIdentifier = getDeviceIdentifier();
+
+    // Polling state
+    this.pollTimer = null;
+    this.pollStartTime = null;
+    this.POLL_INTERVAL = 3000;      // 3 seconds
+    this.POLL_TIMEOUT = 15 * 60000; // 15 minutes
 
     // Listen for auth failures from ApiClient
     this.apiClient.on('authentication-failed', () => {
@@ -15,54 +23,78 @@ class AuthService extends EventEmitter {
     });
   }
 
-  // Get device information
-  getDeviceInfo() {
+  /**
+   * Get device information for API requests
+   * Includes hardware_id and installation_id as required by the API
+   */
+  async getDeviceInfo() {
     try {
+      const devicePayload = await this.deviceIdentifier.getDevicePayload();
       const pkg = require('../../../../package.json');
+
       return {
-        platform: process.platform,
+        ...devicePayload,
         arch: process.arch,
-        app_version: pkg.version || '1.0.0',
-        device_id: this.apiClient.getDeviceId(),
-        os_version: os.release(),
-        hostname: os.hostname()
+        hostname: os.hostname(),
+        full_name: null // Will be set by caller if provided
       };
     } catch (error) {
       console.error('Error getting device info:', error);
+      // Fallback with basic info
       return {
-        platform: process.platform,
-        app_version: '1.0.0',
-        device_id: this.apiClient.getDeviceId()
+        hardware_id: await this.deviceIdentifier.getHardwareId(),
+        installation_id: this.deviceIdentifier.getInstallationId(),
+        platform: this.deviceIdentifier.getPlatform(),
+        app_version: this.deviceIdentifier.getAppVersion()
       };
     }
   }
 
-  // Request magic link (send email)
-  async requestMagicLink(email) {
+  /**
+   * Request magic link (send email)
+   * Returns session_token for polling
+   */
+  async requestMagicLink(email, fullName = null) {
     try {
       console.log(`Requesting magic link for: ${email}`);
 
-      const response = await this.apiClient.post('/api/v1/auth/request-magic-link', {
-        email,
-        device_info: this.getDeviceInfo()
-      });
+      const deviceInfo = await this.getDeviceInfo();
 
-      if (response.success) {
+      const requestBody = {
+        email,
+        hardware_id: deviceInfo.hardware_id,
+        installation_id: deviceInfo.installation_id,
+        device_name: deviceInfo.device_name,
+        platform: deviceInfo.platform,
+        platform_version: deviceInfo.platform_version,
+        app_version: deviceInfo.app_version
+      };
+
+      // Include full_name if provided (for new registrations)
+      if (fullName) {
+        requestBody.full_name = fullName;
+      }
+
+      const response = await this.apiClient.post('/auth/device/magic-link', requestBody);
+
+      if (response.session_token) {
         this.emit('magic-link-sent', {
           email,
-          expires_in: response.expires_in
+          session_token: response.session_token,
+          expires_at: response.expires_at
         });
 
         return {
           success: true,
+          session_token: response.session_token,
           message: response.message || `Magic link sent to ${email}`,
-          expires_in: response.expires_in
+          expires_at: response.expires_at
         };
       }
 
       return {
         success: false,
-        error: 'Failed to send magic link'
+        error: response.message || 'Failed to send magic link'
       };
     } catch (error) {
       console.error('Error requesting magic link:', error);
@@ -74,59 +106,168 @@ class AuthService extends EventEmitter {
     }
   }
 
-  // Verify magic link token
-  async verifyMagicLink(token) {
+  /**
+   * Start polling for authentication status
+   * Polls every 3 seconds for up to 15 minutes
+   */
+  startAuthPolling(sessionToken) {
+    if (this.pollTimer) {
+      this.stopAuthPolling();
+    }
+
+    console.log('Starting auth polling');
+    this.pollStartTime = Date.now();
+
+    // Start polling interval
+    this.pollTimer = setInterval(async () => {
+      await this._pollAuthStatus(sessionToken);
+    }, this.POLL_INTERVAL);
+
+    // Initial poll immediately
+    this._pollAuthStatus(sessionToken);
+
+    return { success: true, message: 'Polling started' };
+  }
+
+  /**
+   * Stop authentication polling
+   */
+  stopAuthPolling() {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+    this.pollStartTime = null;
+    console.log('Auth polling stopped');
+  }
+
+  /**
+   * Internal: Poll authentication status
+   */
+  async _pollAuthStatus(sessionToken) {
+    // Check timeout
+    if (Date.now() - this.pollStartTime > this.POLL_TIMEOUT) {
+      this.stopAuthPolling();
+      console.log('Auth polling timeout');
+      this.emit('auth-polling-timeout');
+      return;
+    }
+
     try {
-      console.log('Verifying magic link token');
+      const response = await this.apiClient.get(`/auth/device/status/${sessionToken}`);
 
-      const response = await this.apiClient.post('/api/v1/auth/verify-magic-link', {
-        token,
-        device_info: this.getDeviceInfo()
-      });
-
-      if (response.success && response.access_token) {
-        // Save tokens
-        await this.apiClient.tokenManager.saveTokens(
-          response.access_token,
-          response.refresh_token,
-          response.user
-        );
-
-        // Save user to config
-        const config = loadConfig();
-        config.auth = {
-          userId: response.user.id,
-          email: response.user.email,
-          subscriptionTier: response.user.subscription_tier,
-          lastSync: new Date().toISOString()
-        };
-        saveConfig(config);
-
-        console.log('Authentication successful');
-
-        this.emit('authenticated', response.user);
-
-        return {
-          success: true,
-          user: response.user
-        };
+      if (response.status === 'pending') {
+        this.emit('auth-polling-status', { status: 'pending', message: response.message });
+        return;
       }
 
-      return {
-        success: false,
-        error: 'Invalid or expired magic link'
-      };
-    } catch (error) {
-      console.error('Error verifying magic link:', error);
+      if (response.status === 'verified' && response.access_token) {
+        // Success! Stop polling and handle the response
+        this.stopAuthPolling();
+        await this._handlePollSuccess(response);
+        return;
+      }
 
-      return {
-        success: false,
-        error: error.message || 'Failed to verify magic link. The link may have expired.'
-      };
+      if (response.status === 'expired') {
+        this.stopAuthPolling();
+        console.log('Auth session expired');
+        this.emit('auth-polling-error', {
+          error: response.message || 'Session expired. Please request a new magic link.'
+        });
+        return;
+      }
+
+      // Handle "verified" without tokens (tokens already retrieved)
+      if (response.status === 'verified' && !response.access_token) {
+        this.stopAuthPolling();
+        this.emit('auth-polling-error', {
+          error: 'Tokens already retrieved. Please request a new magic link.'
+        });
+        return;
+      }
+
+    } catch (error) {
+      console.error('Auth polling error:', error);
+      // Don't stop polling on network errors - keep trying
+      this.emit('auth-polling-status', { status: 'error', message: error.message });
     }
   }
 
-  // Get current authentication status
+  /**
+   * Internal: Handle successful authentication from polling
+   */
+  async _handlePollSuccess(response) {
+    console.log('Authentication successful via polling');
+
+    // Save tokens
+    await this.apiClient.tokenManager.saveTokens(
+      response.access_token,
+      response.refresh_token,
+      response.user
+    );
+
+    // Save user to config
+    const config = loadConfig();
+    config.auth = {
+      userId: response.user.id,
+      email: response.user.email,
+      subscriptionTier: response.user.subscription_tier,
+      lastSync: new Date().toISOString()
+    };
+    saveConfig(config);
+
+    // Auto-claim device after successful login
+    try {
+      await this.claimDevice();
+    } catch (err) {
+      console.warn('Auto device claim failed (non-critical):', err.message);
+    }
+
+    this.emit('authenticated', response.user);
+    this.emit('auth-polling-complete', { user: response.user });
+  }
+
+  /**
+   * Claim device for the authenticated user
+   * Called automatically after login
+   */
+  async claimDevice() {
+    try {
+      const devicePayload = await this.deviceIdentifier.getDevicePayload();
+
+      const response = await this.apiClient.post('/telemetry/claim', {
+        hardware_id: devicePayload.hardware_id,
+        installation_id: devicePayload.installation_id
+      });
+
+      console.log('Device claimed successfully');
+      return response;
+    } catch (error) {
+      // 409 Conflict means device already claimed by this user - that's OK
+      if (error.originalError?.status === 409) {
+        console.log('Device already claimed by this user');
+        return { success: true, message: 'Device already claimed' };
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Verify magic link token (legacy method - for backwards compatibility)
+   * Now just returns an error directing users to use polling
+   * @deprecated Use startAuthPolling instead
+   */
+  async verifyMagicLink(token) {
+    console.warn('verifyMagicLink is deprecated - use startAuthPolling instead');
+    return {
+      success: false,
+      error: 'Direct verification not supported. Use startAuthPolling with the session_token.'
+    };
+  }
+
+  /**
+   * Get current authentication status
+   */
   async getAuthStatus() {
     try {
       const isAuthenticated = await this.apiClient.isAuthenticated();
@@ -145,7 +286,9 @@ class AuthService extends EventEmitter {
     }
   }
 
-  // Get current user
+  /**
+   * Get current user
+   */
   async getCurrentUser() {
     try {
       return await this.apiClient.getCurrentUser();
@@ -155,7 +298,9 @@ class AuthService extends EventEmitter {
     }
   }
 
-  // Refresh user data from API
+  /**
+   * Refresh user data from API
+   */
   async refreshUserData() {
     try {
       const isAuthenticated = await this.apiClient.isAuthenticated();
@@ -167,27 +312,27 @@ class AuthService extends EventEmitter {
       }
 
       // Fetch updated user data
-      const response = await this.apiClient.get('/api/v1/profile');
+      const response = await this.apiClient.get('/users/me');
 
-      if (response.success && response.user) {
+      if (response && response.id) {
         // Update stored user data
-        await this.apiClient.tokenManager.updateUser(response.user);
+        await this.apiClient.tokenManager.updateUser(response);
 
         // Update config
         const config = loadConfig();
         config.auth = {
-          userId: response.user.id,
-          email: response.user.email,
-          subscriptionTier: response.user.subscription_tier,
+          userId: response.id,
+          email: response.email,
+          subscriptionTier: response.subscription_tier,
           lastSync: new Date().toISOString()
         };
         saveConfig(config);
 
-        this.emit('user-updated', response.user);
+        this.emit('user-updated', response);
 
         return {
           success: true,
-          user: response.user
+          user: response
         };
       }
 
@@ -204,14 +349,25 @@ class AuthService extends EventEmitter {
     }
   }
 
-  // Logout
+  /**
+   * Logout
+   */
   async logout() {
     try {
       console.log('Logging out');
 
+      // Stop any active polling
+      this.stopAuthPolling();
+
+      // Get device info for logout request
+      const devicePayload = await this.deviceIdentifier.getDevicePayload();
+
       // Call logout endpoint (best effort, don't fail if offline)
       try {
-        await this.apiClient.post('/api/v1/auth/logout');
+        await this.apiClient.post('/auth/device/logout', {
+          hardware_id: devicePayload.hardware_id,
+          installation_id: devicePayload.installation_id
+        });
       } catch (error) {
         console.warn('Logout API call failed (continuing anyway):', error.message);
       }
@@ -246,9 +402,14 @@ class AuthService extends EventEmitter {
     }
   }
 
-  // Handle authentication failure (from token refresh failure)
+  /**
+   * Handle authentication failure (from token refresh failure)
+   */
   async handleAuthenticationFailed() {
     console.log('Authentication failed, clearing session');
+
+    // Stop any active polling
+    this.stopAuthPolling();
 
     // Clear auth data
     const config = loadConfig();
@@ -258,7 +419,9 @@ class AuthService extends EventEmitter {
     this.emit('session-expired');
   }
 
-  // Check if user has specific subscription tier
+  /**
+   * Check if user has specific subscription tier
+   */
   async hasSubscriptionTier(minTier) {
     try {
       const user = await this.getCurrentUser();
@@ -277,7 +440,9 @@ class AuthService extends EventEmitter {
     }
   }
 
-  // Require authentication (throws error if not authenticated)
+  /**
+   * Require authentication (throws error if not authenticated)
+   */
   async requireAuth() {
     const isAuthenticated = await this.apiClient.isAuthenticated();
     if (!isAuthenticated) {
@@ -287,7 +452,9 @@ class AuthService extends EventEmitter {
     }
   }
 
-  // Require specific subscription tier
+  /**
+   * Require specific subscription tier
+   */
   async requireSubscription(minTier) {
     await this.requireAuth();
 
@@ -304,6 +471,32 @@ class AuthService extends EventEmitter {
       error.requiredTier = minTier;
       throw error;
     }
+  }
+
+  /**
+   * Check if polling is active
+   */
+  isPolling() {
+    return this.pollTimer !== null;
+  }
+
+  /**
+   * Get polling status
+   */
+  getPollingStatus() {
+    if (!this.pollTimer) {
+      return { active: false };
+    }
+
+    const elapsed = Date.now() - this.pollStartTime;
+    const remaining = Math.max(0, this.POLL_TIMEOUT - elapsed);
+
+    return {
+      active: true,
+      elapsed,
+      remaining,
+      timeoutAt: new Date(this.pollStartTime + this.POLL_TIMEOUT).toISOString()
+    };
   }
 }
 

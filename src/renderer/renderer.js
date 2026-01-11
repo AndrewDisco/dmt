@@ -8,7 +8,11 @@ document.addEventListener('DOMContentLoaded', () => {
       'overview-tab': window.OverviewTab,
       'activity-tab': window.ActivityTab,
       'transfer-tab': window.TransferTab,
-      'settings-tab': window.SettingsTab
+      'settings-tab': window.SettingsTab,
+      'auth-tab': window.AuthTab,
+      'telemetry-tab': window.TelemetryTab,
+      'wallet-tab': window.WalletTab,
+      'marketplace-tab': window.MarketplaceTab
     },
     template: `
       <div class="min-h-screen bg-slate-100">
@@ -160,6 +164,54 @@ document.addEventListener('DOMContentLoaded', () => {
                   >
                     Settings
                   </button>
+                  <button
+                    type="button"
+                    class="tab-button"
+                    :class="{ 'tab-button--active': activeTab === 'account' }"
+                    @click="setActiveTab('account')"
+                    role="tab"
+                    :aria-selected="activeTab === 'account'"
+                    aria-controls="tab-panel-account"
+                    id="tab-account"
+                  >
+                    Account
+                  </button>
+                  <button
+                    type="button"
+                    class="tab-button"
+                    :class="{ 'tab-button--active': activeTab === 'telemetry' }"
+                    @click="setActiveTab('telemetry')"
+                    role="tab"
+                    :aria-selected="activeTab === 'telemetry'"
+                    aria-controls="tab-panel-telemetry"
+                    id="tab-telemetry"
+                  >
+                    Telemetry
+                  </button>
+                  <button
+                    type="button"
+                    class="tab-button"
+                    :class="{ 'tab-button--active': activeTab === 'wallet' }"
+                    @click="setActiveTab('wallet')"
+                    role="tab"
+                    :aria-selected="activeTab === 'wallet'"
+                    aria-controls="tab-panel-wallet"
+                    id="tab-wallet"
+                  >
+                    Wallet
+                  </button>
+                  <button
+                    type="button"
+                    class="tab-button"
+                    :class="{ 'tab-button--active': activeTab === 'marketplace' }"
+                    @click="setActiveTab('marketplace')"
+                    role="tab"
+                    :aria-selected="activeTab === 'marketplace'"
+                    aria-controls="tab-panel-marketplace"
+                    id="tab-marketplace"
+                  >
+                    Marketplace
+                  </button>
                 </div>
               </nav>
 
@@ -241,6 +293,56 @@ document.addEventListener('DOMContentLoaded', () => {
                   @apply-settings="applySettings"
                 />
               </div>
+
+              <div
+                v-show="activeTab === 'account'"
+                id="tab-panel-account"
+                role="tabpanel"
+                aria-labelledby="tab-account"
+              >
+                <auth-tab
+                  @show-toast="showToast"
+                  @auth-status-changed="handleAuthStatusChange"
+                />
+              </div>
+
+              <div
+                v-show="activeTab === 'telemetry'"
+                id="tab-panel-telemetry"
+                role="tabpanel"
+                aria-labelledby="tab-telemetry"
+              >
+                <telemetry-tab
+                  :is-authenticated="isAuthenticated"
+                  @show-toast="showToast"
+                />
+              </div>
+
+              <div
+                v-show="activeTab === 'wallet'"
+                id="tab-panel-wallet"
+                role="tabpanel"
+                aria-labelledby="tab-wallet"
+              >
+                <wallet-tab
+                  :is-authenticated="isAuthenticated"
+                  @show-toast="showToast"
+                  @navigate-to-auth="setActiveTab('account')"
+                />
+              </div>
+
+              <div
+                v-show="activeTab === 'marketplace'"
+                id="tab-panel-marketplace"
+                role="tabpanel"
+                aria-labelledby="tab-marketplace"
+              >
+                <marketplace-tab
+                  :is-authenticated="isAuthenticated"
+                  @show-toast="showToast"
+                  @navigate-to-auth="setActiveTab('account')"
+                />
+              </div>
             </div>
           </main>
         </div>
@@ -304,7 +406,11 @@ document.addEventListener('DOMContentLoaded', () => {
         // WebRTC File Transfer
         webrtcConnected: false,
         activeShares: [],
-        transfers: []
+        transfers: [],
+
+        // Authentication state
+        isAuthenticated: false,
+        currentUser: null
       };
     },
     computed: {
@@ -366,15 +472,37 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // Setup WebRTC event listeners
       this.setupWebRTCEventListeners();
+
+      // Check initial auth status
+      try {
+        const authStatus = await window.electronAPI.getAuthStatus();
+        if (authStatus && authStatus.isAuthenticated) {
+          this.isAuthenticated = true;
+          this.currentUser = authStatus.user;
+        }
+      } catch (err) {
+        console.error('Failed to check auth status:', err);
+      }
     },
     methods: {
       // Toast notifications
       showToast(message) {
-        this.toastMessage = message;
+        // Handle object with type and message, or plain string
+        if (typeof message === 'object' && message.message) {
+          this.toastMessage = message.message;
+        } else {
+          this.toastMessage = message;
+        }
         window.clearTimeout(this.toastTimeout);
         this.toastTimeout = window.setTimeout(() => {
           this.toastMessage = '';
         }, 3000);
+      },
+
+      // Auth status change handler
+      handleAuthStatusChange(authData) {
+        this.isAuthenticated = authData.isAuthenticated;
+        this.currentUser = authData.user;
       },
 
       // Activity logging

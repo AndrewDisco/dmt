@@ -9,7 +9,8 @@
   const OverviewTab = {
     name: 'OverviewTab',
     components: {
-      'metric-card': global.MetricCard
+      'metric-card': global.MetricCard,
+      'file-explorer': global.FileExplorer
     },
     props: {
       filesProcessed: {

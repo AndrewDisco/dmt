@@ -4,6 +4,7 @@ const { EventEmitter } = require('events');
 const TokenManager = require('./TokenManager');
 const OfflineQueue = require('./OfflineQueue');
 const { getAppConfig } = require('../config/AppConfig');
+const { getDeviceIdentifier } = require('../device/DeviceIdentifier');
 
 class ApiClient extends EventEmitter {
   constructor() {
@@ -11,6 +12,7 @@ class ApiClient extends EventEmitter {
 
     this.tokenManager = new TokenManager();
     this.offlineQueue = new OfflineQueue();
+    this.deviceIdentifier = getDeviceIdentifier();
     this.isOnline = true;
 
     // Load configuration from AppConfig
@@ -38,7 +40,7 @@ class ApiClient extends EventEmitter {
     console.log(`ApiClient initialized with baseURL: ${this.baseURL}`);
   }
 
-  // Request interceptor - add auth token
+  // Request interceptor - add auth token and device headers
   setupRequestInterceptor() {
     this.client.interceptors.request.use(
       async (config) => {
@@ -48,10 +50,9 @@ class ApiClient extends EventEmitter {
           config.headers.Authorization = `Bearer ${accessToken}`;
         }
 
-        // Add device info
-        config.headers['X-Device-ID'] = this.getDeviceId();
-        config.headers['X-Platform'] = process.platform;
-        config.headers['X-App-Version'] = this.getAppVersion();
+        // Add device headers (hardware_id, installation_id, platform, app_version)
+        const deviceHeaders = await this.deviceIdentifier.getDeviceHeaders();
+        Object.assign(config.headers, deviceHeaders);
 
         return config;
       },
@@ -93,18 +94,25 @@ class ApiClient extends EventEmitter {
               throw new Error('No refresh token available');
             }
 
-            // Attempt token refresh
+            // Get device identifiers for refresh request
+            const devicePayload = await this.deviceIdentifier.getDevicePayload();
+
+            // Attempt token refresh with device validation
             const response = await axios.post(
-              `${this.baseURL}/api/v1/auth/refresh`,
-              { refresh_token: refreshToken },
+              `${this.baseURL}/auth/device/refresh`,
+              {
+                refresh_token: refreshToken,
+                hardware_id: devicePayload.hardware_id,
+                installation_id: devicePayload.installation_id
+              },
               { timeout: 10000 }
             );
 
-            if (response.data.success && response.data.access_token) {
-              // Save new token
+            if (response.data.access_token) {
+              // Save new tokens (API may return new refresh token)
               await this.tokenManager.saveTokens(
                 response.data.access_token,
-                refreshToken // Keep same refresh token unless new one provided
+                response.data.refresh_token || refreshToken
               );
 
               // Retry original request with new token
@@ -293,23 +301,26 @@ class ApiClient extends EventEmitter {
     }
   }
 
+  /**
+   * Get device ID (installation_id) - backwards compatible method
+   * @deprecated Use deviceIdentifier.getInstallationId() instead
+   */
   getDeviceId() {
-    // Get or generate device ID
-    const config = loadConfig();
-    if (config.deviceId) {
-      return config.deviceId;
-    }
+    return this.deviceIdentifier.getInstallationId();
+  }
 
-    // Generate new device ID
-    const crypto = require('crypto');
-    const deviceId = crypto.randomUUID();
+  /**
+   * Get hardware ID for device fingerprinting
+   */
+  async getHardwareId() {
+    return await this.deviceIdentifier.getHardwareId();
+  }
 
-    // Save to config
-    const { saveConfig } = require('../../config');
-    config.deviceId = deviceId;
-    saveConfig(config);
-
-    return deviceId;
+  /**
+   * Get device identifier instance for direct access
+   */
+  getDeviceIdentifier() {
+    return this.deviceIdentifier;
   }
 
   // Update base URL (for settings)
@@ -318,7 +329,7 @@ class ApiClient extends EventEmitter {
     this.client.defaults.baseURL = newBaseURL;
 
     // Save to config
-    const { saveConfig } = require('../../config');
+    const { loadConfig, saveConfig } = require('../../config');
     const config = loadConfig();
     if (!config.api) {
       config.api = {};

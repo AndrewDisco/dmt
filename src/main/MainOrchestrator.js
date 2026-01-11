@@ -14,6 +14,7 @@ const VLMProcessor = require('./modules/vlm/VLMProcessor');
 const ScoringModule = require('./modules/scoring/ScoringModule');
 const { scanDirectory } = require('./fileProcessor');
 const { eq, and, sql } = require('drizzle-orm');
+const { getTelemetryService } = require('./modules/telemetry/TelemetryService');
 
 class MainOrchestrator extends EventEmitter {
   constructor({ powerMonitor = null } = {}) {
@@ -26,6 +27,7 @@ class MainOrchestrator extends EventEmitter {
     this.llmProcessor = null;
     this.vlmProcessor = null;
     this.scoringModule = null;
+    this.telemetryService = null;
     this.powerMonitor = powerMonitor;
     this.settings = {
       respectIdle: true,
@@ -43,6 +45,14 @@ class MainOrchestrator extends EventEmitter {
     this.processingQueue = new ProcessingQueue(this.db);
     this.fileParser = new FileParser();
     this.scoringModule = new ScoringModule();
+
+    // Initialize telemetry service for file scan tracking
+    try {
+      this.telemetryService = getTelemetryService();
+      this._setupTelemetryListeners();
+    } catch (err) {
+      console.error('Failed to initialize telemetry service:', err);
+    }
 
     if (llamaInstance) {
       this.setLlamaInstance(llamaInstance);
@@ -76,6 +86,61 @@ class MainOrchestrator extends EventEmitter {
     }
 
     this.startSystemMonitoring();
+  }
+
+  /**
+   * Setup listeners to forward file processing events to telemetry service
+   */
+  _setupTelemetryListeners() {
+    if (!this.telemetryService) {
+      return;
+    }
+
+    // Listen for file-result events (emitted after file is processed)
+    this.on('file-result', (data) => {
+      try {
+        // Forward to telemetry service
+        this.telemetryService.onFileProcessed({
+          file_hash: data.fileHash || data.hash,
+          file_name: data.fileName || path.basename(data.filePath || ''),
+          file_size: data.fileSize || data.size,
+          media_type: data.mediaType || data.fileType,
+          file_extension: data.extension || (data.filePath ? path.extname(data.filePath) : null),
+          mime_type: data.mimeType,
+          width: data.width,
+          height: data.height,
+          duration: data.duration,
+          quality_score: data.qualityScore,
+          quality_tier: data.qualityTier,
+          estimated_value: data.estimatedValue,
+          content_category: data.contentCategory || data.category
+        });
+      } catch (err) {
+        console.error('Error forwarding to telemetry:', err);
+      }
+    });
+
+    // Also listen for file-processed events if different
+    this.on('file-processed', (data) => {
+      // Only process if it has the required data and wasn't already handled by file-result
+      if (data.fileHash && !data._telemetrySent) {
+        try {
+          this.telemetryService.onFileProcessed({
+            file_hash: data.fileHash,
+            file_name: data.fileName || path.basename(data.filePath || ''),
+            file_size: data.fileSize,
+            media_type: data.mediaType || data.fileType,
+            file_extension: data.extension || (data.filePath ? path.extname(data.filePath) : null),
+            quality_score: data.qualityScore,
+            quality_tier: data.qualityTier,
+            estimated_value: data.estimatedValue,
+            content_category: data.contentCategory
+          });
+        } catch (err) {
+          console.error('Error forwarding to telemetry:', err);
+        }
+      }
+    });
   }
 
   async syncFolders() {
@@ -341,6 +406,16 @@ class MainOrchestrator extends EventEmitter {
     for (const folder of Array.from(this.watchedFolders.keys())) {
       await this.stopWatchingFolder(folder);
     }
+
+    // Flush any pending telemetry data before shutdown
+    if (this.telemetryService) {
+      try {
+        await this.telemetryService.forceFlush();
+      } catch (err) {
+        console.error('Error flushing telemetry on dispose:', err);
+      }
+    }
+
     closeDatabase();
   }
 
