@@ -81,10 +81,10 @@ function initializeDatabase() {
       console.log('Database migrations completed successfully');
 
       // Record the app version after successful migration
-      _sqlite.run(`
+      _sqlite.prepare(`
         INSERT OR IGNORE INTO migrations (version, description, applied_at)
-        VALUES ('app_version', ?, datetime('now'))
-      `, APP_VERSION);
+        VALUES ('app_version', ?, strftime('%s', 'now'))
+      `).run(APP_VERSION);
     } catch (error) {
       console.error('Error running migrations:', error);
       throw error;

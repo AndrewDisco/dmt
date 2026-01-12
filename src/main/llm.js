@@ -29,30 +29,60 @@ function getModelPath() {
 async function initializeLlama() {
   try {
     console.log('Initializing Llama...');
-    
+
     // Check if model file exists
     const modelPath = getModelPath();
-    
+
     if (!modelPath) {
       console.log('No LLM model found. LLM processing will be disabled.');
       return null;
     }
-    
+
     console.log(`Using LLM model: ${modelPath}`);
-    
+
+    // TEMPORARY: Skip LLM initialization due to native module crash in Electron
+    // The node-llama-cpp native module crashes during ES module import in Electron
+    // TODO: Fix native module compatibility with Electron
+    console.log('LLM initialization temporarily disabled - native module compatibility issue');
+    return null;
+
     // Dynamically import node-llama-cpp
-    const { getLlama } = await import('node-llama-cpp');
-    
+    // Use a child process to test if the module can be loaded
+    console.log('Importing node-llama-cpp...');
+
+    let getLlamaModule;
+    try {
+      // Set environment variable to help with library loading
+      const nodeLlamaCppPath = require('path').join(__dirname, '../../node-llama-cpp');
+      const libPath = require('path').join(nodeLlamaCppPath, 'llama/build/bin');
+      if (process.env.LD_LIBRARY_PATH) {
+        process.env.LD_LIBRARY_PATH = `${libPath}:${process.env.LD_LIBRARY_PATH}`;
+      } else {
+        process.env.LD_LIBRARY_PATH = libPath;
+      }
+
+      getLlamaModule = await import('node-llama-cpp');
+    } catch (importErr) {
+      console.error('Failed to import node-llama-cpp:', importErr.message || importErr);
+      console.log('LLM processing will be disabled.');
+      return null;
+    }
+
+    const { getLlama } = getLlamaModule;
+    console.log('node-llama-cpp imported successfully');
+
     // Initialize Llama
+    console.log('Getting Llama instance...');
     const llama = await getLlama();
+    console.log('Llama instance obtained, loading model...');
     const model = await llama.loadModel({
       modelPath: modelPath
     });
-    
+
     console.log('Llama initialized successfully');
     return { llama, model };
   } catch (error) {
-    console.error('Failed to initialize Llama:', error);
+    console.error('Failed to initialize Llama:', error.message || error);
     return null;
   }
 }

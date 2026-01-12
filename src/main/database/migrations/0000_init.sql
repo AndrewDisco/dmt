@@ -1,7 +1,3 @@
--- Migration: init
--- Created: 2025-01-08
-
--- Create files table
 CREATE TABLE IF NOT EXISTS `files` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `filepath` TEXT UNIQUE,
@@ -23,8 +19,7 @@ CREATE TABLE IF NOT EXISTS `files` (
   `created_at` INTEGER DEFAULT (strftime('%s', 'now')),
   `updated_at` INTEGER DEFAULT (strftime('%s', 'now'))
 );
-
--- Create processing_queue table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `processing_queue` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `file_id` INTEGER REFERENCES `files`(`id`),
@@ -34,9 +29,9 @@ CREATE TABLE IF NOT EXISTS `processing_queue` (
   `queued_at` INTEGER DEFAULT (strftime('%s', 'now')),
   `processed_at` INTEGER
 );
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_processing_queue_status` ON `processing_queue`(`status`, `queued_at`);
-
--- Create manifests table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `manifests` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `file_id` INTEGER REFERENCES `files`(`id`),
@@ -47,8 +42,7 @@ CREATE TABLE IF NOT EXISTS `manifests` (
   `llm_metadata` TEXT,
   `created_at` INTEGER DEFAULT (strftime('%s', 'now'))
 );
-
--- Create models table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `models` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `model_type` TEXT,
@@ -58,67 +52,51 @@ CREATE TABLE IF NOT EXISTS `models` (
   `downloaded_at` INTEGER,
   `last_updated` INTEGER
 );
-
--- Create processing_errors table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `processing_errors` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `file_path` TEXT,
   `error_message` TEXT,
   `created_at` INTEGER DEFAULT (strftime('%s', 'now'))
 );
-
--- Create migrations table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `migrations` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `version` TEXT,
   `description` TEXT,
   `applied_at` INTEGER DEFAULT (strftime('%s', 'now'))
 );
-
--- Create text_quality_metrics table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `text_quality_metrics` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `file_id` INTEGER REFERENCES `files`(`id`) UNIQUE,
-
-  -- Readability metrics
   `flesch_reading_ease` REAL,
   `flesch_kincaid_grade` REAL,
   `smog_grade` REAL,
   `coleman_liau_index` REAL,
   `readability_score` REAL,
-
-  -- Advanced text analysis
   `perplexity` REAL,
   `semantic_coherence` REAL,
   `lexical_coherence` REAL,
   `lexical_diversity` REAL,
   `syntactic_complexity` REAL,
   `information_density` REAL,
-
-  -- Sentiment analysis
   `sentiment_score` REAL,
   `sentiment_polarity` TEXT,
   `sentiment_magnitude` REAL,
-
-  -- LLM-based quality scores
   `llm_grammar_score` REAL,
   `llm_clarity_score` REAL,
   `llm_structure_score` REAL,
   `llm_style_score` REAL,
   `llm_overall_score` REAL,
-
-  -- Composite scores
   `composite_quality` REAL,
   `confidence_score` REAL,
-
-  -- Metadata
   `text_length` INTEGER,
   `analysis_method` TEXT,
   `model_version` TEXT,
   `analysis_timestamp` INTEGER DEFAULT (strftime('%s', 'now'))
 );
-
--- Create performance_metrics table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `performance_metrics` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `file_id` INTEGER REFERENCES `files`(`id`),
@@ -130,40 +108,30 @@ CREATE TABLE IF NOT EXISTS `performance_metrics` (
   `error_message` TEXT,
   `timestamp` INTEGER DEFAULT (strftime('%s', 'now'))
 );
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_performance_metrics_file_id` ON `performance_metrics`(`file_id`);
-
--- Create ipto_licenses table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `ipto_licenses` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `license_id` TEXT UNIQUE NOT NULL,
   `file_id` INTEGER REFERENCES `files`(`id`),
-
-  -- License metadata
   `license_version` TEXT DEFAULT '1.0',
   `license_type` TEXT DEFAULT 'IPTO-Standard',
   `license_tier` TEXT NOT NULL,
-
-  -- File verification
   `file_hash` TEXT NOT NULL,
   `file_size` INTEGER,
   `content_type` TEXT,
-
-  -- Value assessment
   `value_score` REAL NOT NULL,
   `content_value` REAL,
   `rarity_score` REAL,
   `commercial_value` REAL,
   `educational_value` REAL,
   `technical_value` REAL,
-
-  -- Quality metrics summary
   `overall_quality` REAL,
   `readability_score` REAL,
   `coherence_score` REAL,
   `complexity_score` REAL,
   `information_density` REAL,
-
-  -- License terms
   `commercial_use` INTEGER DEFAULT 0,
   `modification_rights` TEXT,
   `distribution_rights` TEXT,
@@ -171,36 +139,29 @@ CREATE TABLE IF NOT EXISTS `ipto_licenses` (
   `revenue_share_required` INTEGER DEFAULT 0,
   `attribution_required` INTEGER DEFAULT 1,
   `sublicensing_allowed` INTEGER DEFAULT 0,
-
-  -- Pricing
   `base_price_usd` REAL DEFAULT 0,
   `revenue_share_percent` INTEGER DEFAULT 0,
   `pricing_tier` TEXT,
   `pricing_model` TEXT DEFAULT 'value-based',
-
-  -- Cryptographic data
   `signature_hash` TEXT,
   `signature_algorithm` TEXT,
   `public_key_hash` TEXT,
-
-  -- Timestamps
   `issued_at` INTEGER NOT NULL,
   `expires_at` INTEGER,
   `revoked_at` INTEGER,
-
-  -- Status tracking
   `verification_status` TEXT DEFAULT 'valid',
   `last_verified_at` INTEGER,
   `usage_count` INTEGER DEFAULT 0,
   `last_accessed_at` INTEGER,
-
   UNIQUE(`file_id`, `license_version`)
 );
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_ipto_licenses_file_id` ON `ipto_licenses`(`file_id`);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_ipto_licenses_tier` ON `ipto_licenses`(`license_tier`);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_ipto_licenses_value_score` ON `ipto_licenses`(`value_score`);
-
--- Create license_transfers table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `license_transfers` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `license_id` TEXT REFERENCES `ipto_licenses`(`license_id`),
@@ -215,8 +176,7 @@ CREATE TABLE IF NOT EXISTS `license_transfers` (
   `status` TEXT DEFAULT 'completed',
   `transferred_at` INTEGER NOT NULL
 );
-
--- Create license_usage_log table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `license_usage_log` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `license_id` TEXT REFERENCES `ipto_licenses`(`license_id`),
@@ -230,10 +190,11 @@ CREATE TABLE IF NOT EXISTS `license_usage_log` (
   `usage_metadata` TEXT,
   `timestamp` INTEGER DEFAULT (strftime('%s', 'now'))
 );
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_license_usage_log_license_id` ON `license_usage_log`(`license_id`);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_license_usage_log_timestamp` ON `license_usage_log`(`timestamp`);
-
--- Create license_revocations table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `license_revocations` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `license_id` TEXT REFERENCES `ipto_licenses`(`license_id`),
@@ -244,59 +205,46 @@ CREATE TABLE IF NOT EXISTS `license_revocations` (
   `effective_date` INTEGER,
   `revoked_at` INTEGER DEFAULT (strftime('%s', 'now'))
 );
-
--- Create file_value_ratings table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `file_value_ratings` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `file_id` INTEGER REFERENCES `files`(`id`) UNIQUE,
-
-  -- Value components (0-1 scale)
   `content_value` REAL,
   `rarity_score` REAL,
   `commercial_value` REAL,
   `educational_value` REAL,
   `technical_value` REAL,
   `overall_value` REAL,
-
-  -- Value tier assignment
   `value_tier` TEXT,
-
-  -- Detailed content analysis
   `uniqueness_score` REAL,
   `completeness_score` REAL,
   `accuracy_score` REAL,
   `relevance_score` REAL,
-
-  -- Market analysis
   `market_demand_score` REAL,
   `professional_quality_score` REAL,
   `monetization_potential` REAL,
   `competitive_advantage` REAL,
-
-  -- Educational assessment
   `learning_potential` REAL,
   `skill_development_score` REAL,
   `knowledge_transfer_score` REAL,
   `curriculum_alignment` REAL,
-
-  -- Technical assessment
   `code_quality_score` REAL,
   `documentation_quality` REAL,
   `architecture_score` REAL,
   `reusability_score` REAL,
-
-  -- Assessment metadata
   `assessment_method` TEXT,
   `confidence_level` REAL,
   `assessment_date` INTEGER DEFAULT (strftime('%s', 'now')),
   `assessor_version` TEXT,
   `review_required` INTEGER DEFAULT 0
 );
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_file_value_ratings_file_id` ON `file_value_ratings`(`file_id`);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_file_value_ratings_overall_value` ON `file_value_ratings`(`overall_value`);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_file_value_ratings_tier` ON `file_value_ratings`(`value_tier`);
-
--- Create content_fingerprints table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `content_fingerprints` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `content_hash` TEXT UNIQUE NOT NULL,
@@ -307,9 +255,9 @@ CREATE TABLE IF NOT EXISTS `content_fingerprints` (
   `first_seen` INTEGER DEFAULT (strftime('%s', 'now')),
   `last_updated` INTEGER DEFAULT (strftime('%s', 'now'))
 );
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_content_fingerprints_hash` ON `content_fingerprints`(`content_hash`);
-
--- Create market_indicators table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `market_indicators` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `content_category` TEXT,
@@ -322,9 +270,9 @@ CREATE TABLE IF NOT EXISTS `market_indicators` (
   `seasonality_factor` REAL,
   `updated_at` INTEGER DEFAULT (strftime('%s', 'now'))
 );
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_market_indicators_category` ON `market_indicators`(`content_category`);
-
--- Create value_assessment_history table
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `value_assessment_history` (
   `id` INTEGER PRIMARY KEY AUTOINCREMENT,
   `file_id` INTEGER REFERENCES `files`(`id`),
@@ -335,6 +283,3 @@ CREATE TABLE IF NOT EXISTS `value_assessment_history` (
   `assessment_method` TEXT,
   `changed_at` INTEGER DEFAULT (strftime('%s', 'now'))
 );
-
--- Record migration
-INSERT INTO `migrations` (`version`, `description`) VALUES ('1.0', 'Initial schema');

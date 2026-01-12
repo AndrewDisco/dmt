@@ -9,10 +9,9 @@ document.addEventListener('DOMContentLoaded', () => {
       'activity-tab': window.ActivityTab,
       'transfer-tab': window.TransferTab,
       'settings-tab': window.SettingsTab,
-      'auth-tab': window.AuthTab,
-      'telemetry-tab': window.TelemetryTab,
       'wallet-tab': window.WalletTab,
-      'marketplace-tab': window.MarketplaceTab
+      'marketplace-tab': window.MarketplaceTab,
+      'auth-modal': window.AuthModal
     },
     template: `
       <div class="min-h-screen bg-slate-100">
@@ -36,6 +35,24 @@ document.addEventListener('DOMContentLoaded', () => {
                   }]">{{ buildType }}</span>
                 <span :class="['chip', llmReady ? 'bg-emerald-50 text-emerald-600' : '']">LLM {{ llmReady ? 'Ready' : 'Idle' }}</span>
                 <span :class="['chip', vlmReady ? 'bg-emerald-50 text-emerald-600' : '']">VLM {{ vlmReady ? 'Ready' : 'Idle' }}</span>
+              </div>
+            </div>
+
+            <!-- Navigation Menu -->
+            <div class="s-card p-3 space-y-2">
+              <h2 class="text-xs uppercase text-slate-400 font-semibold tracking-wider px-1">Navigation</h2>
+              <div class="grid gap-1">
+                <button
+                  type="button"
+                  class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition"
+                  :class="activeTab === 'transfer' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'"
+                  @click="setActiveTab('transfer')"
+                >
+                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                  </svg>
+                  <span>Transfer</span>
+                </button>
               </div>
             </div>
 
@@ -115,103 +132,122 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="space-y-6">
               <!-- Tab Navigation -->
               <nav class="s-card p-4" aria-label="Main navigation">
-                <div class="flex flex-wrap items-center gap-2" role="tablist">
-                  <button
-                    type="button"
-                    class="tab-button"
-                    :class="{ 'tab-button--active': activeTab === 'overview' }"
-                    @click="setActiveTab('overview')"
-                    role="tab"
-                    :aria-selected="activeTab === 'overview'"
-                    aria-controls="tab-panel-overview"
-                    id="tab-overview"
-                  >
-                    Overview
-                  </button>
-                  <button
-                    type="button"
-                    class="tab-button"
-                    :class="{ 'tab-button--active': activeTab === 'activity' }"
-                    @click="setActiveTab('activity')"
-                    role="tab"
-                    :aria-selected="activeTab === 'activity'"
-                    aria-controls="tab-panel-activity"
-                    id="tab-activity"
-                  >
-                    Activity
-                  </button>
-                  <button
-                    type="button"
-                    class="tab-button"
-                    :class="{ 'tab-button--active': activeTab === 'transfer' }"
-                    @click="setActiveTab('transfer')"
-                    role="tab"
-                    :aria-selected="activeTab === 'transfer'"
-                    aria-controls="tab-panel-transfer"
-                    id="tab-transfer"
-                  >
-                    Transfer
-                  </button>
-                  <button
-                    type="button"
-                    class="tab-button"
-                    :class="{ 'tab-button--active': activeTab === 'settings' }"
-                    @click="setActiveTab('settings')"
-                    role="tab"
-                    :aria-selected="activeTab === 'settings'"
-                    aria-controls="tab-panel-settings"
-                    id="tab-settings"
-                  >
-                    Settings
-                  </button>
-                  <button
-                    type="button"
-                    class="tab-button"
-                    :class="{ 'tab-button--active': activeTab === 'account' }"
-                    @click="setActiveTab('account')"
-                    role="tab"
-                    :aria-selected="activeTab === 'account'"
-                    aria-controls="tab-panel-account"
-                    id="tab-account"
-                  >
-                    Account
-                  </button>
-                  <button
-                    type="button"
-                    class="tab-button"
-                    :class="{ 'tab-button--active': activeTab === 'telemetry' }"
-                    @click="setActiveTab('telemetry')"
-                    role="tab"
-                    :aria-selected="activeTab === 'telemetry'"
-                    aria-controls="tab-panel-telemetry"
-                    id="tab-telemetry"
-                  >
-                    Telemetry
-                  </button>
-                  <button
-                    type="button"
-                    class="tab-button"
-                    :class="{ 'tab-button--active': activeTab === 'wallet' }"
-                    @click="setActiveTab('wallet')"
-                    role="tab"
-                    :aria-selected="activeTab === 'wallet'"
-                    aria-controls="tab-panel-wallet"
-                    id="tab-wallet"
-                  >
-                    Wallet
-                  </button>
-                  <button
-                    type="button"
-                    class="tab-button"
-                    :class="{ 'tab-button--active': activeTab === 'marketplace' }"
-                    @click="setActiveTab('marketplace')"
-                    role="tab"
-                    :aria-selected="activeTab === 'marketplace'"
-                    aria-controls="tab-panel-marketplace"
-                    id="tab-marketplace"
-                  >
-                    Marketplace
-                  </button>
+                <div class="flex items-center justify-between">
+                  <div class="flex flex-wrap items-center gap-2" role="tablist">
+                    <button
+                      type="button"
+                      class="tab-button"
+                      :class="{ 'tab-button--active': activeTab === 'overview' }"
+                      @click="setActiveTab('overview')"
+                      role="tab"
+                      :aria-selected="activeTab === 'overview'"
+                      aria-controls="tab-panel-overview"
+                      id="tab-overview"
+                    >
+                      Overview
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-button"
+                      :class="{ 'tab-button--active': activeTab === 'activity' }"
+                      @click="setActiveTab('activity')"
+                      role="tab"
+                      :aria-selected="activeTab === 'activity'"
+                      aria-controls="tab-panel-activity"
+                      id="tab-activity"
+                    >
+                      Activity
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-button"
+                      :class="{ 'tab-button--active': activeTab === 'marketplace' }"
+                      @click="setActiveTab('marketplace')"
+                      role="tab"
+                      :aria-selected="activeTab === 'marketplace'"
+                      aria-controls="tab-panel-marketplace"
+                      id="tab-marketplace"
+                    >
+                      Marketplace
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-button"
+                      :class="{ 'tab-button--active': activeTab === 'wallet' }"
+                      @click="setActiveTab('wallet')"
+                      role="tab"
+                      :aria-selected="activeTab === 'wallet'"
+                      aria-controls="tab-panel-wallet"
+                      id="tab-wallet"
+                    >
+                      Wallet
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-button"
+                      :class="{ 'tab-button--active': activeTab === 'settings' }"
+                      @click="setActiveTab('settings')"
+                      role="tab"
+                      :aria-selected="activeTab === 'settings'"
+                      aria-controls="tab-panel-settings"
+                      id="tab-settings"
+                    >
+                      Settings
+                    </button>
+                  </div>
+
+                  <!-- Auth Section -->
+                  <div class="flex items-center gap-2 ml-4">
+                    <!-- Logged Out: Sign In Button -->
+                    <button
+                      v-if="!isAuthenticated"
+                      type="button"
+                      class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2"
+                      @click="openAuthModal"
+                    >
+                      Sign In
+                    </button>
+
+                    <!-- Logged In: User Menu -->
+                    <div v-else class="relative group">
+                      <button
+                        type="button"
+                        class="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-500"
+                      >
+                        <span class="h-6 w-6 rounded-full bg-slate-200 flex items-center justify-center text-xs font-semibold text-slate-600">
+                          {{ currentUser?.email?.charAt(0)?.toUpperCase() || '?' }}
+                        </span>
+                        <span class="hidden sm:inline max-w-[120px] truncate">{{ currentUser?.email || 'User' }}</span>
+                        <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                        </svg>
+                      </button>
+
+                      <!-- Dropdown Menu -->
+                      <div class="absolute right-0 mt-1 w-48 rounded-lg bg-white border border-slate-200 shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50">
+                        <div class="px-4 py-3 border-b border-slate-100">
+                          <p class="text-sm font-medium text-slate-900 truncate">{{ currentUser?.full_name || currentUser?.email }}</p>
+                          <p class="text-xs text-slate-500 truncate">{{ currentUser?.email }}</p>
+                        </div>
+                        <div class="py-1">
+                          <button
+                            type="button"
+                            class="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
+                            @click="openAuthModal"
+                          >
+                            Account Settings
+                          </button>
+                          <button
+                            type="button"
+                            class="w-full px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50"
+                            @click="handleLogout"
+                          >
+                            Sign Out
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </nav>
 
@@ -240,7 +276,9 @@ document.addEventListener('DOMContentLoaded', () => {
               >
                 <activity-tab
                   :logs="logs"
+                  :is-authenticated="isAuthenticated"
                   @clear-logs="logs = []"
+                  @show-toast="showToast"
                 />
               </div>
 
@@ -295,30 +333,6 @@ document.addEventListener('DOMContentLoaded', () => {
               </div>
 
               <div
-                v-show="activeTab === 'account'"
-                id="tab-panel-account"
-                role="tabpanel"
-                aria-labelledby="tab-account"
-              >
-                <auth-tab
-                  @show-toast="showToast"
-                  @auth-status-changed="handleAuthStatusChange"
-                />
-              </div>
-
-              <div
-                v-show="activeTab === 'telemetry'"
-                id="tab-panel-telemetry"
-                role="tabpanel"
-                aria-labelledby="tab-telemetry"
-              >
-                <telemetry-tab
-                  :is-authenticated="isAuthenticated"
-                  @show-toast="showToast"
-                />
-              </div>
-
-              <div
                 v-show="activeTab === 'wallet'"
                 id="tab-panel-wallet"
                 role="tabpanel"
@@ -327,7 +341,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <wallet-tab
                   :is-authenticated="isAuthenticated"
                   @show-toast="showToast"
-                  @navigate-to-auth="setActiveTab('account')"
+                  @navigate-to-auth="openAuthModal"
                 />
               </div>
 
@@ -340,7 +354,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <marketplace-tab
                   :is-authenticated="isAuthenticated"
                   @show-toast="showToast"
-                  @navigate-to-auth="setActiveTab('account')"
+                  @navigate-to-auth="openAuthModal"
                 />
               </div>
             </div>
@@ -359,6 +373,14 @@ document.addEventListener('DOMContentLoaded', () => {
           {{ toastMessage }}
         </div>
       </div>
+
+      <!-- Auth Modal -->
+      <auth-modal
+        :show="showAuthModal"
+        @close="closeAuthModal"
+        @show-toast="showToast"
+        @auth-success="handleAuthSuccess"
+      />
     `,
     data() {
       return {
@@ -410,7 +432,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Authentication state
         isAuthenticated: false,
-        currentUser: null
+        currentUser: null,
+
+        // Auth modal state
+        showAuthModal: false,
+        pendingTab: null,
+        protectedTabs: ['marketplace', 'wallet']
       };
     },
     computed: {
@@ -517,7 +544,62 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // Tab navigation
       setActiveTab(tab) {
+        // Check if tab requires authentication
+        if (this.protectedTabs.includes(tab) && !this.isAuthenticated) {
+          this.pendingTab = tab;
+          this.showAuthModal = true;
+          return;
+        }
         this.activeTab = tab;
+      },
+
+      // Auth modal methods
+      openAuthModal() {
+        this.showAuthModal = true;
+      },
+
+      closeAuthModal() {
+        this.showAuthModal = false;
+        this.pendingTab = null;
+      },
+
+      handleAuthSuccess(authData) {
+        // Handle logout case
+        if (authData.isLogout) {
+          this.isAuthenticated = false;
+          this.currentUser = null;
+          // Navigate away from protected tabs
+          if (this.protectedTabs.includes(this.activeTab)) {
+            this.activeTab = 'overview';
+          }
+          return;
+        }
+
+        this.isAuthenticated = true;
+        this.currentUser = authData.user;
+        this.showAuthModal = false;
+
+        // Navigate to pending tab if set
+        if (this.pendingTab) {
+          this.activeTab = this.pendingTab;
+          this.pendingTab = null;
+        }
+      },
+
+      async handleLogout() {
+        try {
+          await window.electronAPI.logout();
+          this.isAuthenticated = false;
+          this.currentUser = null;
+          // Navigate away from protected tabs
+          if (this.protectedTabs.includes(this.activeTab)) {
+            this.activeTab = 'overview';
+          }
+          this.showToast('Successfully logged out');
+        } catch (err) {
+          console.error('Failed to logout:', err);
+          this.showToast('Failed to logout');
+        }
       },
 
       // Update handling

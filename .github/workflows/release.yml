@@ -66,11 +66,20 @@ jobs:
         with:
           lfs: true
           fetch-depth: 0
+          submodules: recursive
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '18'
+
+      - name: Build node-llama-cpp TypeScript
+        shell: pwsh
+        run: |
+          cd node-llama-cpp
+          npm install
+          npm run build
+          cd ..
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
@@ -144,11 +153,19 @@ jobs:
         with:
           lfs: true
           fetch-depth: 0
+          submodules: recursive
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '18'
+
+      - name: Build node-llama-cpp TypeScript
+        run: |
+          cd node-llama-cpp
+          npm install
+          npm run build
+          cd ..
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -225,11 +242,19 @@ jobs:
         with:
           lfs: true
           fetch-depth: 0
+          submodules: recursive
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '18'
+
+      - name: Build node-llama-cpp TypeScript
+        run: |
+          cd node-llama-cpp
+          npm install
+          npm run build
+          cd ..
 
       - name: Install system dependencies
         run: |
@@ -376,3 +401,106 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
           cat release-assets/CHECKSUMS.txt >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+
+  notify-api:
+    name: Notify API of Release
+    needs: [detect-environment, create-release]
+    runs-on: ubuntu-latest
+    if: success()
+    steps:
+      - name: Determine API URL
+        id: api
+        run: |
+          ENV="${{ needs.detect-environment.outputs.environment }}"
+          if [ "$ENV" = "staging" ]; then
+            API_URL="https://api-staging.ipto.io"
+          elif [ "$ENV" = "development" ]; then
+            API_URL="https://api-dev.ipto.io"
+          else
+            API_URL="https://api.ipto.io"
+          fi
+          echo "api_url=$API_URL" >> $GITHUB_OUTPUT
+          echo "Using API: $API_URL"
+
+      - name: Prepare release payload
+        id: payload
+        run: |
+          TAG="${{ needs.detect-environment.outputs.version }}"
+          # Clean version (remove v prefix)
+          VERSION=$(echo "$TAG" | sed 's/^v//')
+
+          # Get release info
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TITLE="${{ github.event.release.name }}"
+            DESCRIPTION="${{ github.event.release.body }}"
+          else
+            TITLE="Release $VERSION"
+            DESCRIPTION="Manual release trigger"
+          fi
+
+          # Escape description for JSON
+          DESCRIPTION=$(echo "$DESCRIPTION" | jq -Rs '.')
+
+          # Build download URLs
+          REPO="${{ github.repository }}"
+          WINDOWS_URL="https://github.com/$REPO/releases/download/$TAG/ipto-dmt-$VERSION-win-x64.exe"
+          MACOS_URL="https://github.com/$REPO/releases/download/$TAG/ipto-dmt-$VERSION-mac-x64.dmg"
+          LINUX_URL="https://github.com/$REPO/releases/download/$TAG/ipto-dmt-$VERSION-linux-x64.AppImage"
+
+          # Build JSON payload
+          cat > payload.json << EOF
+          {
+            "type": "release",
+            "version": "$VERSION",
+            "release_date": "$(date +%Y-%m-%d)",
+            "title": "$TITLE",
+            "description": $DESCRIPTION,
+            "is_critical": false,
+            "min_supported_version": "1.0.0",
+            "changes": [],
+            "bug_fixes": [],
+            "breaking_changes": [],
+            "downloads": {
+              "windows": "$WINDOWS_URL",
+              "macos": "$MACOS_URL",
+              "linux": "$LINUX_URL"
+            }
+          }
+          EOF
+
+          echo "Payload:"
+          cat payload.json
+
+      - name: Sign and send to API
+        env:
+          WEBHOOK_SECRET: ${{ secrets.RELEASE_WEBHOOK_SECRET }}
+        run: |
+          API_URL="${{ steps.api.outputs.api_url }}"
+          PAYLOAD=$(cat payload.json)
+
+          # Compute HMAC-SHA256 signature
+          SIGNATURE=$(echo -n "$PAYLOAD" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" | awk '{print $2}')
+
+          echo "Sending release notification to $API_URL/api/v1/internal/releases"
+
+          # Send to API
+          HTTP_CODE=$(curl -s -o response.txt -w "%{http_code}" \
+            -X POST "$API_URL/api/v1/internal/releases" \
+            -H "Content-Type: application/json" \
+            -H "X-Signature-256: sha256=$SIGNATURE" \
+            -d "$PAYLOAD")
+
+          echo "Response code: $HTTP_CODE"
+          cat response.txt
+
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            echo "::warning::Failed to notify API (HTTP $HTTP_CODE). Release assets were still published successfully."
+          else
+            echo "API notified successfully"
+          fi
+
+      - name: Summary
+        run: |
+          echo "## API Notification" >> $GITHUB_STEP_SUMMARY
+          echo "- **API URL:** ${{ steps.api.outputs.api_url }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Status:** See job output" >> $GITHUB_STEP_SUMMARY

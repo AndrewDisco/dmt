@@ -1,29 +1,33 @@
 {
   "api": {
-    "baseUrl": "https://api.ipto.ai",
+    "baseUrl": "http://localhost:8000",
     "timeout": 30000
   },
   "app": {
-    "name": "IPTO.AI",
-    "environment": "production",
-    "logLevel": "info"
+    "name": "IPTO.AI (Dev)",
+    "environment": "development",
+    "logLevel": "debug"
   },
   "build": {
-    "type": "production",
-    "id": "20251229010351-578ceda",
-    "timestamp": "2025-12-29T01:03:51.728Z"
+    "type": "development",
+    "id": "20260111235133-e8bce05",
+    "timestamp": "2026-01-11T23:51:33.367Z"
   },
   "features": {
-    "telemetry": true,
-    "autoUpdate": true,
+    "telemetry": false,
+    "autoUpdate": false,
     "webrtcSharing": true,
     "cloudSync": true,
     "offlineMode": true
   },
   "stripe": {
-    "priceProMonthly": "price_1QI2OsK3GQKNcRz47pLRlSEW",
-    "priceProYearly": "price_1QI2OsK3GQKNcRz4C5rZ8r6n",
-    "priceEnterpriseMonthly": "price_1QI2OsK3GQKNcRz4DxYuv8Tm",
-    "priceEnterpriseYearly": "price_1QI2OsK3GQKNcRz4FqWxT9Yn"
+    "priceProMonthly": "price_test_pro_monthly",
+    "priceProYearly": "price_test_pro_yearly",
+    "priceEnterpriseMonthly": "price_test_enterprise_monthly",
+    "priceEnterpriseYearly": "price_test_enterprise_yearly"
+  },
+  "development": {
+    "autoOpenDevTools": true,
+    "skipModelDownload": false
   }
 }

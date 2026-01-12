@@ -1,7 +1,5 @@
 {
-  "selectedFolders": [
-    "/Users/dipankarsarkar/Documents/Alcor Generic"
-  ],
+  "selectedFolders": [],
   "processingQueue": [],
   "processedFiles": [],
   "settings": {
@@ -20,5 +18,6 @@
     "email": null,
     "subscriptionTier": "free",
     "lastSync": null
-  }
+  },
+  "installation_id": "7779b262-64c0-4ae9-985a-2cddf5e38759"
 }

@@ -1,5 +1,15 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, powerMonitor, session } = require('electron');
 const path = require('path');
+
+// Global error handlers to catch crashes
+process.on('uncaughtException', (error) => {
+  console.error('Uncaught Exception:', error);
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+});
+
 const { initializeLlama, processTextWithLLM } = require('./llm');
 const { addFolderToConfig, loadConfig, removeFolderFromConfig, saveConfig } = require('./config');
 const MainOrchestrator = require('./MainOrchestrator');
@@ -10,6 +20,9 @@ let autoUpdaterRef = null;
 const { fetchBootstrapInfo, isUpdateAvailable } = require('./modules/network/BootstrapService');
 const { ensureModels, modelExists } = require('./modules/models/ModelManager');
 const { getAppConfig } = require('./modules/config/AppConfig');
+
+// Disable GPU acceleration to fix potential rendering issues
+app.disableHardwareAcceleration();
 
 // Initialize configuration early
 const appConfig = getAppConfig();
@@ -51,6 +64,7 @@ const createWindow = () => {
     height: 800,
     minWidth: 800,
     minHeight: 600,
+    show: false,  // Don't show until ready
     webPreferences: {
       preload: path.join(__dirname, '../preload/preload.js'),
       nodeIntegration: false,
@@ -63,27 +77,43 @@ const createWindow = () => {
   // and load the index.html of the app.
   const htmlPath = path.join(__dirname, '../renderer/index.html');
   console.log('Loading HTML from:', htmlPath);
-  console.log('__dirname:', __dirname);
-  console.log('File exists:', require('fs').existsSync(htmlPath));
 
-  mainWindow.loadFile(htmlPath).catch(err => {
-    console.error('Error loading HTML:', err);
+  // Log renderer process crashes
+  mainWindow.webContents.on('render-process-gone', (event, details) => {
+    console.error('Renderer process gone:', details);
   });
 
-  // Log any errors from the renderer
-  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
-    console.error('Failed to load:', errorCode, errorDescription);
-  });
-
-  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
-    console.log('Renderer console:', message);
-  });
-
-  // Open the DevTools in development only.
+  // Log renderer console messages in development
   if (process.env.NODE_ENV === 'development') {
-    mainWindow.webContents.openDevTools();
+    mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+      console.log('Renderer console:', message);
+    });
   }
-  
+
+  // Log main frame load failures
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (isMainFrame) {
+      console.error('Main frame failed to load:', errorCode, errorDescription, validatedURL);
+    }
+  });
+
+  // Show window when ready
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
+  });
+
+  // Open the DevTools in development only - after page load
+  mainWindow.webContents.once('did-finish-load', () => {
+    if (process.env.NODE_ENV === 'development') {
+      mainWindow.webContents.openDevTools();
+    }
+  });
+
+  // Load the file
+  mainWindow.loadFile(htmlPath).catch(err => {
+    console.error('loadFile failed:', err.message);
+  });
+
   // Handle window close event
   mainWindow.on('close', (event) => {
     // If app is quitting, allow the window to close
@@ -121,6 +151,39 @@ const createWindow = () => {
   
   return mainWindow;
 };
+
+// Helper function to wait for the window to finish loading
+function waitForWindowLoad(window) {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      reject(new Error('Window load timeout after 30 seconds'));
+    }, 30000);
+
+    const cleanup = () => {
+      clearTimeout(timeout);
+    };
+
+    window.webContents.once('did-finish-load', () => {
+      cleanup();
+      resolve();
+    });
+
+    window.webContents.once('did-fail-load', (event, errorCode, errorDescription) => {
+      cleanup();
+      reject(new Error(`Page failed to load: ${errorCode} ${errorDescription}`));
+    });
+
+    window.webContents.once('destroyed', () => {
+      cleanup();
+      reject(new Error('webContents was destroyed during load'));
+    });
+
+    window.once('closed', () => {
+      cleanup();
+      reject(new Error('Window was closed during load'));
+    });
+  });
+}
 
 // Set Content Security Policy via headers for dev/prod
 function applyContentSecurityPolicy() {
@@ -1071,11 +1134,16 @@ app.on('open-url', (event, url) => {
   handleDeepLink(url);
 });
 
-// Handle deep links (Windows)
+// Handle deep links (Windows) - Single instance lock
+// Note: If this fails to get the lock, the app will quit and not create any windows
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
+  console.log('Another instance is running, quitting immediately');
   app.quit();
+  // Note: app.quit() is async, but we won't create windows because app.on('ready')
+  // checks gotTheLock before proceeding
 } else {
+  // Only register second-instance handler if we got the lock
   app.on('second-instance', (event, commandLine, workingDirectory) => {
     // Someone tried to run a second instance, focus our window
     if (mainWindow) {
@@ -1144,8 +1212,24 @@ function handleDeepLink(url) {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.on('ready', async () => {
+  // If we didn't get the single instance lock, don't create windows
+  // (app.quit() was already called, we're just waiting for it to take effect)
+  if (!gotTheLock) {
+    console.log('Skipping window creation - another instance is running');
+    return;
+  }
+
+  // Apply Content Security Policy
   applyContentSecurityPolicy();
   mainWindow = createWindow();
+
+  // Wait for the page to load BEFORE doing any heavy initialization
+  try {
+    await waitForWindowLoad(mainWindow);
+  } catch (err) {
+    console.error('Failed to load page:', err.message);
+    // Continue anyway - some initialization can proceed even if page fails
+  }
 
   try {
     systemTrayManager = new SystemTrayManager(mainWindow);
@@ -1291,6 +1375,7 @@ app.on('activate', () => {
 
 // Clean up when the app is quitting
 app.on('before-quit', async () => {
+  console.log('APP: before-quit event triggered');
   // Set flag to allow window to close
   isQuitting = true;
 

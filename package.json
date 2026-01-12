@@ -5,7 +5,7 @@
   "main": "src/main/main.js",
   "scripts": {
     "start": "npx electron .",
-    "dev": "RECREATE_DB=1 NODE_ENV=development npx electron .",
+    "dev": "RECREATE_DB=1 NODE_ENV=development npx electron . --no-sandbox",
     "config:dev": "node scripts/prepare-build-config.js development",
     "config:staging": "node scripts/prepare-build-config.js staging",
     "config:prod": "node scripts/prepare-build-config.js production",
@@ -78,7 +78,7 @@
     "electron-squirrel-startup": "^1.0.1",
     "electron-updater": "^6.1.8",
     "mammoth": "^1.10.0",
-    "node-llama-cpp": "file:../node-llama-cpp",
+    "node-llama-cpp": "file:./node-llama-cpp",
     "pdf-parse": "^1.1.1",
     "vue": "^3.0.0",
     "vue-router": "^4.0.0"
