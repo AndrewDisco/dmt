@@ -2,11 +2,35 @@
 document.addEventListener('DOMContentLoaded', () => {
   const { createApp } = Vue;
 
+  const activityTabComponent = window.ActivityTab || {
+    name: 'ActivityTabFallback',
+    props: {
+      logs: {
+        type: Array,
+        default: () => []
+      },
+      isAuthenticated: {
+        type: Boolean,
+        default: false
+      }
+    },
+    template: `
+      <div class="s-card p-6">
+        <h3 class="section-title">Activity</h3>
+        <p class="section-subtitle">Activity tab failed to load. Please reload the app.</p>
+      </div>
+    `
+  };
+
+  if (!window.ActivityTab) {
+    console.warn('ActivityTab component failed to load; using fallback.');
+  }
+
   const App = {
     components: {
       'file-explorer': window.FileExplorer,
       'overview-tab': window.OverviewTab,
-      'activity-tab': window.ActivityTab,
+      'activity-tab': activityTabComponent,
       'transfer-tab': window.TransferTab,
       'settings-tab': window.SettingsTab,
       'wallet-tab': window.WalletTab,
@@ -292,9 +316,6 @@ document.addEventListener('DOMContentLoaded', () => {
                   :webrtc-connected="webrtcConnected"
                   :active-shares="activeShares"
                   :transfers="transfers"
-                  @select-file="selectFileToShare"
-                  @share-file="shareSelectedFile"
-                  @request-file="requestFileByKey"
                   @refresh-shares="refreshActiveShares"
                   @copy-key="copyShareKey"
                   @stop-sharing="stopSharing"
@@ -313,6 +334,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   :build-type="buildType"
                   :build-id="buildId"
                   :api-base-url="apiBaseUrl"
+                  :api-mode="apiMode"
                   :update-info="updateInfo"
                   :update-ready="updateReady"
                   :model-status="modelStatus"
@@ -328,7 +350,9 @@ document.addEventListener('DOMContentLoaded', () => {
                   @update:respectIdle="respectIdle = $event"
                   @update:maxConcurrent="maxConcurrent = $event"
                   @update:autoUpdateEnabled="autoUpdateEnabled = $event"
+                  @update:apiMode="apiMode = $event"
                   @apply-settings="applySettings"
+                  @apply-api-mode="applyApiMode"
                 />
               </div>
 
@@ -403,6 +427,7 @@ document.addEventListener('DOMContentLoaded', () => {
         buildType: '',
         buildId: '',
         apiBaseUrl: '',
+        apiMode: '',
 
         // Model status
         llmReady: false,
@@ -478,6 +503,7 @@ document.addEventListener('DOMContentLoaded', () => {
         this.buildType = v.buildType || '';
         this.buildId = v.buildId || '';
         this.apiBaseUrl = v.apiBaseUrl || '';
+        this.apiMode = v.apiMode || '';
       }
 
       // Load LLM status
@@ -628,6 +654,27 @@ document.addEventListener('DOMContentLoaded', () => {
           autoUpdateEnabled: this.autoUpdateEnabled
         });
         this.showToast('Settings saved');
+      },
+
+      async applyApiMode(mode) {
+        const nextMode = mode || this.apiMode;
+        if (!nextMode) {
+          this.showToast('Select an API environment first.');
+          return;
+        }
+        try {
+          const result = await window.electronAPI.setApiMode(nextMode);
+          if (result && result.success) {
+            this.apiMode = result.apiMode;
+            this.apiBaseUrl = result.apiBaseUrl;
+            this.showToast(`API environment set to ${result.apiMode}.`);
+          } else {
+            this.showToast(result?.error || 'Failed to update API environment');
+          }
+        } catch (error) {
+          console.error('Failed to update API mode:', error);
+          this.showToast('Failed to update API environment');
+        }
       },
 
       // Processing control

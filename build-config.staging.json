@@ -1,6 +1,6 @@
 {
   "api": {
-    "baseUrl": "https://staging-api.ipto.ai",
+    "baseUrl": "https://dev-api.ipto.ai",
     "timeout": 30000
   },
   "app": {

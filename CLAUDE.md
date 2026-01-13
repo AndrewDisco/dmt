@@ -22,7 +22,7 @@ npm run build:mac        # macOS (x64, arm64)
 npm run build:linux      # Linux (x64, arm64, armv7l)
 
 # Environment-specific builds
-npm run config:dev && npm run build     # Development (localhost:8000)
+npm run config:dev && npm run build     # Development (https://localhost:8000)
 npm run config:staging && npm run build # Staging API
 npm run config:prod && npm run build    # Production API
 
@@ -80,8 +80,8 @@ Three build environments with auto-detection from git tags:
 | Tag Pattern | Environment | API URL |
 |-------------|-------------|---------|
 | `v1.0.0` | production | https://api.ipto.ai |
-| `v1.0.0-staging.1` | staging | https://staging-api.ipto.ai |
-| `v1.0.0-dev.1` | development | http://localhost:8000 |
+| `v1.0.0-staging.1` | staging | https://dev-api.ipto.ai |
+| `v1.0.0-dev.1` | development | https://localhost:8000 |
 
 Build metadata (type, ID, timestamp) is generated at build time and accessible via `appConfig.getBuildInfo()`.
 

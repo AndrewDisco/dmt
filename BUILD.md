@@ -43,10 +43,10 @@ npm run build
 ### Development vs Production
 
 ```bash
-# Development (localhost:8000)
+# Development (https://localhost:8000)
 npm run build:dev
 
-# Staging (staging-api.ipto.ai)
+# Staging (dev-api.ipto.ai)
 npm run build:staging
 
 # Production (api.ipto.ai) - default

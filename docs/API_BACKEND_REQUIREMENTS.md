@@ -5,7 +5,7 @@ This document specifies all API endpoints required by the IPTO desktop client (i
 **Base URLs:**
 - Production: `https://api.ipto.ai`
 - Staging: `https://dev-api.ipto.ai`
-- Development: `http://localhost:8000`
+- Development: `https://localhost:8000`
 
 ---
 

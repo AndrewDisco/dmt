@@ -101,8 +101,8 @@ The app supports three build environments:
 
 | Environment | API URL | Use Case |
 |-------------|---------|----------|
-| development | `http://localhost:8000` | Local development |
-| staging | `https://staging-api.ipto.ai` | Pre-production testing |
+| development | `https://localhost:8000` | Local development |
+| staging | `https://dev-api.ipto.ai` | Pre-production testing |
 | production | `https://api.ipto.ai` | Public releases |
 
 Configuration is managed by `scripts/prepare-build-config.js` which sets the appropriate API URLs and feature flags.

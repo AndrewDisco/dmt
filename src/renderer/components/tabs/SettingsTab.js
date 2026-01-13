@@ -29,6 +29,10 @@
         type: String,
         default: ''
       },
+      apiMode: {
+        type: String,
+        default: ''
+      },
       updateInfo: {
         type: Object,
         default: null
@@ -73,7 +77,9 @@
       'update:respectIdle',
       'update:maxConcurrent',
       'update:autoUpdateEnabled',
-      'apply-settings'
+      'update:apiMode',
+      'apply-settings',
+      'apply-api-mode'
     ],
     computed: {
       buildTypeVariant() {
@@ -97,6 +103,11 @@
       handleConcurrencyChange(e) {
         this.$emit('update:maxConcurrent', parseInt(e.target.value, 10));
         this.$emit('apply-settings');
+      },
+      handleApiModeChange(e) {
+        const selectedMode = e.target.value;
+        this.$emit('update:apiMode', selectedMode);
+        this.$emit('apply-api-mode', selectedMode);
       }
     },
     template: `
@@ -154,6 +165,21 @@
                   <dd class="font-semibold text-slate-900">{{ updateInfo.latestVersion }}</dd>
                 </div>
               </dl>
+              <div class="pt-3 border-t border-slate-200 space-y-2">
+                <label class="text-xs font-semibold uppercase tracking-wide text-slate-500">API environment</label>
+                <select
+                  class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-300"
+                  :value="apiMode || 'production'"
+                  @change="handleApiModeChange"
+                >
+                  <option value="production">Production (api.ipto.ai)</option>
+                  <option value="staging">Staging (dev-api.ipto.ai)</option>
+                  <option value="local">Local (https://localhost:8000)</option>
+                </select>
+                <p class="text-xs text-slate-500">
+                  Switching environments changes the backend for auth, telemetry, and billing.
+                </p>
+              </div>
               <p v-if="updateReady" class="text-sm text-emerald-600 font-medium">
                 Update downloaded and ready to install.
               </p>

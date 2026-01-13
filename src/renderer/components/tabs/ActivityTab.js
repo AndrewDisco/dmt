@@ -413,7 +413,7 @@
                         </badge>
                       </td>
                       <td class="py-2 px-2 text-right font-medium text-slate-900">
-                        ${{ parseFloat(file.estimated_value || 0).toFixed(2) }}
+                        {{ '$' + parseFloat(file.estimated_value || 0).toFixed(2) }}
                       </td>
                     </tr>
                   </tbody>

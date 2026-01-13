@@ -8,6 +8,12 @@
 const path = require('path');
 const fs = require('fs');
 
+const API_MODE_URLS = {
+  production: 'https://api.ipto.ai',
+  staging: 'https://dev-api.ipto.ai',
+  local: 'https://localhost:8000'
+};
+
 class AppConfig {
   constructor() {
     this.defaults = this.getDefaults();
@@ -119,6 +125,9 @@ class AppConfig {
     // Apply build-time configuration
     this.deepMerge(config, this.buildConfig);
 
+    // Apply runtime user configuration
+    this.applyRuntimeConfig(config);
+
     // Apply environment variables (highest priority)
     this.applyEnvironmentVariables(config);
 
@@ -226,6 +235,46 @@ class AppConfig {
     }
   }
 
+  loadRuntimeConfig() {
+    try {
+      const { loadConfig } = require('../../config');
+      return loadConfig();
+    } catch (error) {
+      console.warn('Failed to load runtime config:', error.message);
+      return {};
+    }
+  }
+
+  applyRuntimeConfig(config) {
+    const runtimeConfig = this.loadRuntimeConfig();
+    if (runtimeConfig.api && typeof runtimeConfig.api === 'object') {
+      if (typeof runtimeConfig.api.mode === 'string') {
+        config.api.mode = runtimeConfig.api.mode;
+      }
+    }
+  }
+
+  normalizeApiMode(mode) {
+    if (!mode || typeof mode !== 'string') return null;
+    return mode.trim().toLowerCase();
+  }
+
+  resolveApiBaseUrlForMode(mode) {
+    const normalized = this.normalizeApiMode(mode);
+    return normalized && API_MODE_URLS[normalized] ? API_MODE_URLS[normalized] : null;
+  }
+
+  inferApiModeFromBaseUrl(baseUrl) {
+    if (!baseUrl || typeof baseUrl !== 'string') return null;
+    const normalizedBaseUrl = baseUrl.replace(/\/+$/, '');
+    for (const [mode, url] of Object.entries(API_MODE_URLS)) {
+      if (normalizedBaseUrl === url) {
+        return mode;
+      }
+    }
+    return null;
+  }
+
   // Deep merge utility
   deepMerge(target, source) {
     for (const key in source) {
@@ -270,7 +319,34 @@ class AppConfig {
 
   // Get API base URL
   getApiBaseUrl() {
-    return this.get('api.baseUrl');
+    if (process.env.API_BASE_URL) {
+      return process.env.API_BASE_URL;
+    }
+    const modeBaseUrl = this.resolveApiBaseUrlForMode(this.get('api.mode'));
+    return modeBaseUrl || this.get('api.baseUrl');
+  }
+
+  // Get API mode
+  getApiMode() {
+    const explicitMode = this.resolveApiBaseUrlForMode(this.get('api.mode'))
+      ? this.normalizeApiMode(this.get('api.mode'))
+      : null;
+    if (explicitMode) return explicitMode;
+    const inferredMode = this.inferApiModeFromBaseUrl(this.getApiBaseUrl());
+    return inferredMode || 'production';
+  }
+
+  // Update API mode at runtime
+  setApiMode(mode) {
+    const normalized = this.normalizeApiMode(mode);
+    const baseUrl = this.resolveApiBaseUrlForMode(normalized);
+    if (!baseUrl) {
+      return { success: false, error: 'Invalid API mode' };
+    }
+    if (!this.config.api) this.config.api = {};
+    this.config.api.mode = normalized;
+    this.config.api.baseUrl = baseUrl;
+    return { success: true, apiMode: normalized, apiBaseUrl: baseUrl };
   }
 
   // Get API timeout
@@ -329,6 +405,7 @@ class AppConfig {
     console.log(`Environment: ${this.getEnvironment()}`);
     console.log(`Build Type: ${this.getBuildType()}`);
     console.log(`Build ID: ${this.getBuildId() || 'not set'}`);
+    console.log(`API Mode: ${this.getApiMode()}`);
     console.log(`API Base URL: ${this.getApiBaseUrl()}`);
     console.log(`Telemetry: ${this.isFeatureEnabled('telemetry') ? 'Enabled' : 'Disabled'}`);
     console.log(`Auto Update: ${this.isFeatureEnabled('autoUpdate') ? 'Enabled' : 'Disabled'}`);

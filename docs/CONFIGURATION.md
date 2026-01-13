@@ -55,7 +55,7 @@ cp .env.example .env
 Edit `.env` to override any configuration values:
 
 ```env
-API_BASE_URL=http://localhost:8000
+API_BASE_URL=https://localhost:8000
 ENABLE_TELEMETRY=false
 ```
 

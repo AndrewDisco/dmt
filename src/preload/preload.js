@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   processTextWithLLM: (text) => ipcRenderer.invoke('process-text-with-llm', text),
   getLLMStatus: () => ipcRenderer.invoke('get-llm-status'),
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  setApiMode: (mode) => ipcRenderer.invoke('set-api-mode', mode),
   triggerUpdateCheck: () => ipcRenderer.invoke('trigger-update-check'),
   getFolderContents: (folderPath) => ipcRenderer.invoke('get-folder-contents', folderPath),
   removeFolder: (folderPath) => ipcRenderer.invoke('remove-folder', folderPath),

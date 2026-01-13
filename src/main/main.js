@@ -20,6 +20,7 @@ let autoUpdaterRef = null;
 const { fetchBootstrapInfo, isUpdateAvailable } = require('./modules/network/BootstrapService');
 const { ensureModels, modelExists } = require('./modules/models/ModelManager');
 const { getAppConfig } = require('./modules/config/AppConfig');
+const { getApiClient } = require('./modules/api/ApiClient');
 
 // Disable GPU acceleration to fix potential rendering issues
 app.disableHardwareAcceleration();
@@ -381,10 +382,38 @@ ipcMain.handle('get-app-version', () => {
       buildType: buildInfo.type,
       buildId: buildInfo.id,
       buildTimestamp: buildInfo.timestamp,
-      apiBaseUrl: appConfig.getApiBaseUrl()
+      apiBaseUrl: appConfig.getApiBaseUrl(),
+      apiMode: appConfig.getApiMode()
     };
   } catch (error) {
     console.error(`[IPC] get-app-version error:`, error.message);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('set-api-mode', (_event, mode) => {
+  try {
+    const result = appConfig.setApiMode(mode);
+    if (!result.success) {
+      return { success: false, error: result.error };
+    }
+
+    const cfg = loadConfig();
+    cfg.api = cfg.api || {};
+    cfg.api.mode = result.apiMode;
+    cfg.api.baseUrl = result.apiBaseUrl;
+    saveConfig(cfg);
+
+    const apiClient = getApiClient();
+    apiClient.updateBaseURL(result.apiBaseUrl);
+
+    return {
+      success: true,
+      apiMode: result.apiMode,
+      apiBaseUrl: result.apiBaseUrl
+    };
+  } catch (error) {
+    console.error(`[IPC] set-api-mode error:`, error.message);
     return { success: false, error: error.message };
   }
 });
