@@ -14,6 +14,8 @@ env:
   FORCE_COLOR: 1
   ELECTRON_CACHE: ~/.cache/electron
   ELECTRON_BUILDER_CACHE: ~/.cache/electron-builder
+  NODE_VERSION: '18'
+  NLC_CACHE_VERSION: v1
 
 jobs:
   # Detect environment from tag pattern
@@ -71,7 +73,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Build node-llama-cpp TypeScript
         shell: pwsh
@@ -99,6 +101,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
         env:
           npm_config_build_from_source: false
+
+      - name: Cache node-llama-cpp local builds
+        id: cache-nlc
+        uses: actions/cache@v4
+        with:
+          path: node-llama-cpp/llama/localBuilds
+          key: nlc-${{ env.NLC_CACHE_VERSION }}-${{ runner.os }}-${{ matrix.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('node-llama-cpp/package.json', 'node-llama-cpp/llama/binariesGithubRelease.json') }}
+
+      - name: Build node-llama-cpp binaries
+        if: steps.cache-nlc.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $nodeTarget = node -p "process.version"
+          npx --no node-llama-cpp source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $nodeTarget
+          npx --no node-llama-cpp source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $nodeTarget
 
       - name: Prepare build configuration
         shell: pwsh
@@ -141,10 +158,14 @@ jobs:
 
   build-macos:
     needs: detect-environment
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        arch: [x64, arm64]
+        include:
+          - os: macos-13
+            arch: x64
+          - os: macos-14
+            arch: arm64
     env:
       BUILD_ENV: ${{ needs.detect-environment.outputs.environment }}
     steps:
@@ -158,7 +179,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Build node-llama-cpp TypeScript
         run: |
@@ -177,6 +198,20 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Cache node-llama-cpp local builds
+        id: cache-nlc
+        uses: actions/cache@v4
+        with:
+          path: node-llama-cpp/llama/localBuilds
+          key: nlc-${{ env.NLC_CACHE_VERSION }}-${{ runner.os }}-${{ matrix.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('node-llama-cpp/package.json', 'node-llama-cpp/llama/binariesGithubRelease.json') }}
+
+      - name: Build node-llama-cpp binaries
+        if: steps.cache-nlc.outputs.cache-hit != 'true'
+        run: |
+          NODE_TARGET=$(node -p "process.version")
+          npx --no node-llama-cpp source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
+          npx --no node-llama-cpp source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
 
       - name: Prepare build configuration
         run: |
@@ -247,7 +282,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Build node-llama-cpp TypeScript
         run: |
@@ -279,8 +314,31 @@ jobs:
             fakeroot \
             dpkg
 
+      - name: Install cross compiler toolchains (Linux arm)
+        if: matrix.arch != 'x64'
+        run: |
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+          elif [ "${{ matrix.arch }}" = "armv7l" ]; then
+            sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
+          fi
+
       - name: Install dependencies
         run: npm ci
+
+      - name: Cache node-llama-cpp local builds
+        id: cache-nlc
+        uses: actions/cache@v4
+        with:
+          path: node-llama-cpp/llama/localBuilds
+          key: nlc-${{ env.NLC_CACHE_VERSION }}-${{ runner.os }}-${{ matrix.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('node-llama-cpp/package.json', 'node-llama-cpp/llama/binariesGithubRelease.json') }}
+
+      - name: Build node-llama-cpp binaries
+        if: steps.cache-nlc.outputs.cache-hit != 'true'
+        run: |
+          NODE_TARGET=$(node -p "process.version")
+          npx --no node-llama-cpp source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
+          npx --no node-llama-cpp source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
 
       - name: Prepare build configuration
         run: |

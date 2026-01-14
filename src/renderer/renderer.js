@@ -35,7 +35,8 @@ document.addEventListener('DOMContentLoaded', () => {
       'settings-tab': window.SettingsTab,
       'wallet-tab': window.WalletTab,
       'marketplace-tab': window.MarketplaceTab,
-      'auth-modal': window.AuthModal
+      'auth-modal': window.AuthModal,
+      'base-modal': window.BaseModal
     },
     template: `
       <div class="min-h-screen bg-slate-100">
@@ -57,8 +58,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     'bg-amber-50 text-amber-600': buildType === 'staging',
                     'bg-blue-50 text-blue-600': buildType === 'development'
                   }]">{{ buildType }}</span>
-                <span :class="['chip', llmReady ? 'bg-emerald-50 text-emerald-600' : '']">LLM {{ llmReady ? 'Ready' : 'Idle' }}</span>
-                <span :class="['chip', vlmReady ? 'bg-emerald-50 text-emerald-600' : '']">VLM {{ vlmReady ? 'Ready' : 'Idle' }}</span>
+                <span :class="['chip', apiOnline ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600']">API {{ apiOnline ? 'Online' : 'Offline' }}</span>
+                <span :class="['chip', llmStatusClass]">LLM {{ llmStatusLabel }}</span>
+                <span :class="['chip', vlmStatusClass]">VLM {{ vlmStatusLabel }}</span>
               </div>
             </div>
 
@@ -405,6 +407,22 @@ document.addEventListener('DOMContentLoaded', () => {
         @show-toast="showToast"
         @auth-success="handleAuthSuccess"
       />
+
+      <!-- Model Loading Modal -->
+      <base-modal
+        :show="isModelLoading"
+        :close-on-backdrop="false"
+        :close-on-escape="false"
+        size="sm"
+      >
+        <div class="flex flex-col items-center gap-4 text-center">
+          <div class="h-12 w-12 rounded-full border-2 border-slate-200 border-t-slate-900 animate-spin"></div>
+          <div class="space-y-1">
+            <h3 class="text-lg font-semibold text-slate-900">Loading models</h3>
+            <p class="text-sm text-slate-600">{{ modelLoadingMessage }}</p>
+          </div>
+        </div>
+      </base-modal>
     `,
     data() {
       return {
@@ -428,9 +446,11 @@ document.addEventListener('DOMContentLoaded', () => {
         buildId: '',
         apiBaseUrl: '',
         apiMode: '',
+        apiOnline: true,
 
         // Model status
-        llmReady: false,
+        llmStatus: 'idle',
+        vlmStatus: 'idle',
         modelProgress: {},
         modelStatus: {},
 
@@ -466,8 +486,36 @@ document.addEventListener('DOMContentLoaded', () => {
       };
     },
     computed: {
-      vlmReady() {
-        return !!(this.modelStatus.vlm && this.modelStatus.vlm.present);
+      llmStatusLabel() {
+        return this.formatStatusLabel(this.llmStatus);
+      },
+      llmStatusClass() {
+        return this.formatStatusClass(this.llmStatus);
+      },
+      vlmStatusLabel() {
+        return this.formatStatusLabel(this.vlmStatus);
+      },
+      vlmStatusClass() {
+        return this.formatStatusClass(this.vlmStatus);
+      },
+      isModelLoading() {
+        return this.llmStatus === 'loading' || this.vlmStatus === 'loading';
+      },
+      modelLoadingMessage() {
+        const loading = [];
+        if (this.llmStatus === 'loading') {
+          loading.push('LLM');
+        }
+        if (this.vlmStatus === 'loading') {
+          loading.push('VLM');
+        }
+        if (loading.length === 0) {
+          return '';
+        }
+        if (loading.length === 1) {
+          return `${loading[0]} model is starting up. This can take a moment.`;
+        }
+        return `${loading.join(' and ')} models are starting up. This can take a moment.`;
       },
       queueState() {
         return this.paused ? 'Paused' : 'Running';
@@ -508,7 +556,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // Load LLM status
       const llm = await window.electronAPI.getLLMStatus();
-      if (llm && llm.success) this.llmReady = llm.isInitialized;
+      if (llm && llm.success) {
+        this.llmStatus = llm.state || (llm.isInitialized ? 'ready' : 'idle');
+      }
+
+      // Load VLM status
+      const vlm = await window.electronAPI.getVLMStatus();
+      if (vlm && vlm.success) {
+        this.vlmStatus = vlm.state || 'idle';
+      }
 
       // Load processing settings
       const settings = await window.electronAPI.getProcessingSettings();
@@ -538,6 +594,30 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
     methods: {
+      formatStatusLabel(status) {
+        switch (status) {
+          case 'loading':
+            return 'Loading';
+          case 'ready':
+            return 'Ready';
+          case 'error':
+            return 'Error';
+          default:
+            return 'Idle';
+        }
+      },
+      formatStatusClass(status) {
+        switch (status) {
+          case 'loading':
+            return 'bg-amber-50 text-amber-600';
+          case 'ready':
+            return 'bg-emerald-50 text-emerald-600';
+          case 'error':
+            return 'bg-rose-50 text-rose-600';
+          default:
+            return '';
+        }
+      },
       // Toast notifications
       showToast(message) {
         // Handle object with type and message, or plain string
@@ -808,6 +888,30 @@ document.addEventListener('DOMContentLoaded', () => {
               break;
             case EVENTS.UPDATER_ERROR:
               this.addLog(LOG_TYPES.ERROR, `Updater error: ${payload.data?.message || 'Unknown error'}`);
+              break;
+            case EVENTS.API_STATUS:
+              this.apiOnline = payload.data?.online !== false;
+              this.addLog(LOG_TYPES.INFO, `API ${this.apiOnline ? 'online' : 'offline'}`);
+              break;
+            case EVENTS.LLM_STATUS:
+              this.llmStatus = payload.data?.state || 'idle';
+              if (payload.data?.state === 'error') {
+                this.addLog(LOG_TYPES.ERROR, `LLM error: ${payload.data?.message || 'Initialization failed'}`);
+              } else if (payload.data?.state === 'loading') {
+                this.addLog(LOG_TYPES.INFO, 'LLM loading...');
+              } else if (payload.data?.state === 'ready') {
+                this.addLog(LOG_TYPES.SUCCESS, 'LLM ready');
+              }
+              break;
+            case EVENTS.VLM_STATUS:
+              this.vlmStatus = payload.data?.state || 'idle';
+              if (payload.data?.state === 'error') {
+                this.addLog(LOG_TYPES.ERROR, `VLM error: ${payload.data?.message || 'Initialization failed'}`);
+              } else if (payload.data?.state === 'loading') {
+                this.addLog(LOG_TYPES.INFO, 'VLM loading...');
+              } else if (payload.data?.state === 'ready') {
+                this.addLog(LOG_TYPES.SUCCESS, 'VLM ready');
+              }
               break;
             case EVENTS.MODEL_READY:
               this.addLog(LOG_TYPES.SUCCESS, `Model available: ${payload.data.type.toUpperCase()} (cached)`);

@@ -1,5 +1,30 @@
 const path = require('path');
 const fs = require('fs');
+const { getModelsPath } = require('../../utils');
+
+function readGgufHeader(filePath) {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(4);
+    const bytesRead = fs.readSync(fd, buf, 0, 4, 0);
+    fs.closeSync(fd);
+    if (bytesRead < 4) {
+      return null;
+    }
+    return buf.toString('utf8');
+  } catch (error) {
+    return null;
+  }
+}
+
+function isGitLfsPointer(filePath) {
+  try {
+    const firstLine = fs.readFileSync(filePath, 'utf8').split('\n')[0];
+    return firstLine.trim() === 'version https://git-lfs.github.com/spec/v1';
+  } catch (error) {
+    return false;
+  }
+}
 
 /**
  * Enhanced VLM (Vision-Language Model) Processor
@@ -21,8 +46,9 @@ const fs = require('fs');
  * @version 1.0.0
  */
 class EnhancedVLMProcessor {
-  constructor() {
-    this.llamaInstance = null;
+  constructor({ llamaInstance = null, onStatus = null } = {}) {
+    this.llamaInstance = llamaInstance;
+    this.onStatus = typeof onStatus === 'function' ? onStatus : null;
     this.vlmModel = null;
     this.vlmContext = null;
     this.vlmSession = null;
@@ -45,6 +71,16 @@ class EnhancedVLMProcessor {
     });
   }
 
+  emitStatus(state, message = null) {
+    if (!this.onStatus) {
+      return;
+    }
+    this.onStatus({
+      state,
+      message
+    });
+  }
+
   /**
    * Initialize the VLM system with LFM2-VL model
    */
@@ -53,6 +89,7 @@ class EnhancedVLMProcessor {
 
     try {
       console.log('🚀 Initializing Enhanced VLM Processor...');
+      this.emitStatus('loading');
 
       // Dynamic import of node-llama-cpp
       const {
@@ -61,26 +98,50 @@ class EnhancedVLMProcessor {
         LlamaMultimodalChatSession
       } = await import('node-llama-cpp');
 
-      // Get Llama instance
-      this.llamaInstance = await getLlama();
+      // Get Llama instance (shared if provided)
+      if (!this.llamaInstance) {
+        this.llamaInstance = await getLlama({
+          build: 'never',
+          usePrebuiltBinaries: true,
+          skipDownload: true,
+          progressLogs: true
+        });
+      }
+      const llama = this.llamaInstance.llama ? this.llamaInstance.llama : this.llamaInstance;
 
       // Get model paths
       const modelPath = this.getVLMModelPath();
+      const projectorPath = this.getVLMProjectorPath();
       if (!modelPath || !fs.existsSync(modelPath)) {
         throw new Error(`VLM model not found at path: ${modelPath}`);
+      }
+      if (!projectorPath || !fs.existsSync(projectorPath)) {
+        throw new Error(`VLM projector not found at path: ${projectorPath}`);
+      }
+      if (isGitLfsPointer(modelPath) || isGitLfsPointer(projectorPath)) {
+        throw new Error('VLM model/projector is a Git LFS pointer. Download the actual GGUF files.');
+      }
+      const modelHeader = readGgufHeader(modelPath);
+      const projectorHeader = readGgufHeader(projectorPath);
+      if (modelHeader !== 'GGUF' || projectorHeader !== 'GGUF') {
+        throw new Error('VLM model/projector does not appear to be a valid GGUF file.');
       }
 
       console.log(`📁 Loading VLM model: ${path.basename(modelPath)}`);
 
       // Load the multimodal model
       this.vlmModel = await LlamaMultimodalModel.create({
+        _llama: llama,
         modelPath: modelPath,
+        mmprojPath: projectorPath,
         enableVision: true,
         enableAudio: false, // Focus on vision for now
         maxImageCache: this.maxCacheSize,
         contextSize: 4096,
         gpuLayers: -1 // Use GPU if available
       });
+
+      await this.runSelfTest();
 
       console.log('🔍 VLM Model capabilities:', this.vlmModel.getVisionCapabilities());
 
@@ -115,12 +176,31 @@ Respond with detailed, structured analysis that can be used for content manageme
       });
 
       this.isInitialized = true;
+      this.emitStatus('ready');
       console.log('✅ Enhanced VLM Processor initialized successfully!');
 
     } catch (error) {
       console.error('❌ Failed to initialize VLM Processor:', error);
+      this.emitStatus('error', error.message || String(error));
       this.isInitialized = false;
       throw error;
+    }
+  }
+
+  async runSelfTest() {
+    if (!this.vlmModel) {
+      throw new Error('VLM model is not loaded');
+    }
+
+    const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
+    const buffer = Buffer.from(pngBase64, 'base64');
+    const embedding = await this.vlmModel.processImage({
+      buffer,
+      mimeType: 'image/png'
+    });
+
+    if (!embedding || !embedding.embedding || embedding.embedding.length === 0) {
+      throw new Error('VLM self-test failed to produce embeddings');
     }
   }
 
@@ -128,16 +208,28 @@ Respond with detailed, structured analysis that can be used for content manageme
    * Get the path to the VLM model file
    */
   getVLMModelPath() {
-    // Try different possible locations for the VLM model
-    const possiblePaths = [
-      path.join(process.cwd(), 'models', 'vlm', 'LFM2-VL-450M.Q2_K.gguf'),
-      path.join(__dirname, '..', '..', '..', '..', 'models', 'vlm', 'LFM2-VL-450M.Q2_K.gguf'),
-      path.join(process.resourcesPath || process.cwd(), 'models', 'vlm', 'LFM2-VL-450M.Q2_K.gguf')
-    ];
+    const modelsDir = path.join(getModelsPath(), 'vlm');
+    if (fs.existsSync(modelsDir)) {
+      const candidates = fs.readdirSync(modelsDir)
+        .filter((file) => file.toLowerCase().endsWith('.gguf') && !file.toLowerCase().includes('mmproj'));
+      if (candidates.length > 0) {
+        return path.join(modelsDir, candidates[0]);
+      }
+    }
 
-    for (const modelPath of possiblePaths) {
-      if (fs.existsSync(modelPath)) {
-        return modelPath;
+    return null;
+  }
+
+  /**
+   * Get the path to the VLM projector file
+   */
+  getVLMProjectorPath() {
+    const modelsDir = path.join(getModelsPath(), 'vlm');
+    if (fs.existsSync(modelsDir)) {
+      const candidates = fs.readdirSync(modelsDir)
+        .filter((file) => file.toLowerCase().endsWith('.gguf') && file.toLowerCase().includes('mmproj'));
+      if (candidates.length > 0) {
+        return path.join(modelsDir, candidates[0]);
       }
     }
 

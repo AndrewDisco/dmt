@@ -29,6 +29,10 @@ class MainOrchestrator extends EventEmitter {
     this.scoringModule = null;
     this.telemetryService = null;
     this.powerMonitor = powerMonitor;
+    this.modelStatus = {
+      llm: 'idle',
+      vlm: 'idle'
+    };
     this.settings = {
       respectIdle: true,
       maxConcurrent: 2,
@@ -58,7 +62,9 @@ class MainOrchestrator extends EventEmitter {
       this.setLlamaInstance(llamaInstance);
     }
     if (vlmInstance) {
-      this.setVlmInstance(vlmInstance);
+      this.setVlmInstance({ vlmInstance });
+    } else {
+      this.setVlmInstance({ llamaInstance: llamaInstance || null });
     }
 
     if (!this.backgroundWorker) {
@@ -70,6 +76,7 @@ class MainOrchestrator extends EventEmitter {
         vlmProcessor: this.vlmProcessor,
         eventBus: this,
         powerMonitor: this.powerMonitor,
+        modelStatus: this.modelStatus,
         respectIdle: this.settings.respectIdle,
         concurrency: this.settings.maxConcurrent
       });
@@ -314,10 +321,24 @@ class MainOrchestrator extends EventEmitter {
     }
   }
 
-  async setVlmInstance(vlmInstance) {
-    this.vlmProcessor = new VLMProcessor(vlmInstance);
+  async setVlmInstance(options = {}) {
+    const normalized = (options && typeof options === 'object' && (options.llamaInstance || options.vlmInstance))
+      ? options
+      : { vlmInstance: options };
+    const onStatus = normalized.onStatus || ((status) => this.emit('vlm-status', status));
+    this.vlmProcessor = new VLMProcessor({ ...normalized, onStatus });
     if (this.backgroundWorker) {
       this.backgroundWorker.vlmProcessor = this.vlmProcessor;
+    }
+  }
+
+  setModelStatus(type, state) {
+    if (!type) {
+      return;
+    }
+    this.modelStatus[type] = state;
+    if (this.backgroundWorker) {
+      this.backgroundWorker.setModelStatus(this.modelStatus);
     }
   }
 
@@ -351,6 +372,9 @@ class MainOrchestrator extends EventEmitter {
   }
 
   async getPendingItems(limit = null) {
+    if (!this.processingQueue) {
+      return [];
+    }
     return this.processingQueue.getPendingFiles(limit);
   }
 

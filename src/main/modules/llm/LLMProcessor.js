@@ -11,10 +11,16 @@ class LLMProcessor {
     try {
       console.log(`Processing file with LLM: ${fileData.filepath}`);
       
-      // In a real implementation, this would parse the file content
-      // For now, we'll use placeholder content
-      const content = `This is a sample text file for processing with LLM. The file path is ${fileData.filepath}. 
-      This content would normally be extracted from the actual file.`;
+      const content = fileData.content || '';
+      if (!content) {
+        return {
+          qualityScore: 0.5,
+          summary: 'Summary not available',
+          metadata: {
+            method: 'missing-content'
+          }
+        };
+      }
       
       // Process content based on size
       let qualityScore = 0.5;

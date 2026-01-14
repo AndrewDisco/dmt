@@ -43,6 +43,13 @@
     FOLDER_WATCHING: 'folder-watching',
     WATCHER_ERROR: 'watcher-error',
 
+    // API connectivity
+    API_STATUS: 'api-status',
+
+    // Model runtime status
+    LLM_STATUS: 'llm-status',
+    VLM_STATUS: 'vlm-status',
+
     // WebRTC events
     WEBRTC_FILE_SHARED: 'webrtc-file-shared',
     WEBRTC_FILE_RECEIVED: 'webrtc-file-received',

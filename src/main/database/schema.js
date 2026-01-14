@@ -1,4 +1,5 @@
 const { sqliteTable, text, integer, real } = require('drizzle-orm/sqlite-core');
+const { relations } = require('drizzle-orm');
 const { sql } = require('drizzle-orm');
 
 // ============== Core Tables ==============
@@ -34,6 +35,13 @@ const processingQueue = sqliteTable('processing_queue', {
   queuedAt: integer('queued_at', { mode: 'timestamp' }).default(sql`(strftime('%s', 'now'))`),
   processedAt: integer('processed_at', { mode: 'timestamp' }),
 });
+
+const processingQueueRelations = relations(processingQueue, ({ one }) => ({
+  file: one(files, {
+    fields: [processingQueue.fileId],
+    references: [files.id]
+  })
+}));
 
 const manifests = sqliteTable('manifests', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -335,4 +343,5 @@ module.exports = {
   contentFingerprints,
   marketIndicators,
   valueAssessmentHistory,
+  processingQueueRelations,
 };

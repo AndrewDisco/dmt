@@ -3,6 +3,7 @@ const { drizzle } = require('drizzle-orm/better-sqlite3');
 const { migrate } = require('drizzle-orm/better-sqlite3/migrator');
 const path = require('path');
 const fs = require('fs');
+const schema = require('./schema');
 
 // Current app version - increment when schema changes
 const APP_VERSION = '1.0.0';
@@ -67,7 +68,7 @@ function initializeDatabase() {
   // Open database connection
   _sqlite = new Database(dbPath);
   _sqlite.pragma('journal_mode = WAL');
-  _db = drizzle(_sqlite);
+  _db = drizzle(_sqlite, { schema });
 
   // Check if migrations need to run based on app version
   const needsMigration = checkIfMigrationNeeded(_db);
@@ -155,8 +156,6 @@ function closeDatabase() {
 }
 
 // Export schema for queries
-const schema = require('./schema');
-
 module.exports = {
   getDatabasePath,
   getDatabase,

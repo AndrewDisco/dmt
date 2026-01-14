@@ -42,6 +42,10 @@ class StatsService extends EventEmitter {
   // Track usage stat
   trackUsage(stat) {
     try {
+      if (!this.apiClient.isOnline) {
+        return;
+      }
+
       this.statsBuffer.push({
         ...stat,
         timestamp: new Date().toISOString()
@@ -112,6 +116,11 @@ class StatsService extends EventEmitter {
         return { success: true, message: 'No stats to submit' };
       }
 
+      if (!this.apiClient.isOnline) {
+        this.statsBuffer = [];
+        return { success: false, dropped: true, reason: 'offline' };
+      }
+
       console.log(`Submitting ${this.statsBuffer.length} usage stats`);
 
       // Aggregate stats
@@ -121,7 +130,7 @@ class StatsService extends EventEmitter {
         ...this.getSystemInfo(),
         stats: aggregated,
         timestamp: new Date().toISOString()
-      });
+      }, { skipOfflineQueue: true });
 
       if (response.success) {
         console.log('Usage stats submitted successfully');
@@ -201,6 +210,10 @@ class StatsService extends EventEmitter {
   // Report error
   async reportError(error, context = {}) {
     try {
+      if (!this.apiClient.isOnline) {
+        return { success: false, dropped: true, reason: 'offline' };
+      }
+
       const errorReport = {
         message: error.message,
         stack: error.stack,
@@ -232,13 +245,18 @@ class StatsService extends EventEmitter {
         return { success: true, message: 'No errors to submit' };
       }
 
+      if (!this.apiClient.isOnline) {
+        this.errorBuffer = [];
+        return { success: false, dropped: true, reason: 'offline' };
+      }
+
       console.log(`Submitting ${this.errorBuffer.length} error reports`);
 
       const response = await this.apiClient.post('/api/v1/stats/error', {
         ...this.getSystemInfo(),
         errors: this.errorBuffer,
         timestamp: new Date().toISOString()
-      });
+      }, { skipOfflineQueue: true });
 
       if (response.success) {
         console.log('Error reports submitted successfully');

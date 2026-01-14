@@ -154,6 +154,20 @@ class ProcessingQueue {
               await processor.onProcessed(queueItem, result);
             }
           } catch (error) {
+            if (error && error.code === 'MODEL_NOT_READY') {
+              await self.updateStatus(
+                queueItem.id,
+                'pending',
+                null,
+                JSON.stringify({
+                  deferredAt: new Date().toISOString(),
+                  reason: error.message,
+                  model: error.model || null
+                })
+              );
+              continue;
+            }
+
             console.error(`Error processing file ${queueItem.filepath}:`, error);
             if (processor.onError) {
               await processor.onError(queueItem, error);

@@ -9,8 +9,12 @@
   "files": [
     "src/**/*",
     "!models/**/*",
-    "!node_modules/node-llama-cpp/bin/**/*",
-    "!node_modules/node-llama-cpp/dist/bin/**/*",
+    "!node_modules/node-llama-cpp/bins/**/*",
+    "node_modules/node-llama-cpp/bins/${os}-${arch}*/**/*",
+    "!node_modules/node-llama-cpp/llama/localBuilds/**/*",
+    "node_modules/node-llama-cpp/llama/localBuilds/${os}-${arch}*/**/*",
+    "!node_modules/@node-llama-cpp/*/bins/**/*",
+    "node_modules/@node-llama-cpp/${os}-${arch}*/bins/**/*",
     "!**/*.{md,txt,log}",
     "!**/test/**/*",
     "!**/tests/**/*",
@@ -19,8 +23,9 @@
   ],
   "asar": true,
   "asarUnpack": [
-    "node_modules/node-llama-cpp/bin/**/*",
-    "node_modules/node-llama-cpp/dist/bin/**/*"
+    "node_modules/node-llama-cpp/bins",
+    "node_modules/node-llama-cpp/llama/localBuilds",
+    "node_modules/@node-llama-cpp/*"
   ],
   "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
   "compression": "maximum",

@@ -74,12 +74,19 @@ class ApiClient extends EventEmitter {
 
         // Handle network errors (offline)
         if (!error.response) {
-          console.log('Network error detected, queuing request for later');
-          await this.offlineQueue.enqueue(originalRequest);
-          this.emit('request-queued', originalRequest);
+          const skipOfflineQueue = originalRequest && originalRequest.skipOfflineQueue;
+          if (!skipOfflineQueue) {
+            console.log('Network error detected, queuing request for later');
+            await this.offlineQueue.enqueue(originalRequest);
+            this.emit('request-queued', originalRequest);
+          } else {
+            console.log('Network error detected, dropping request (skipOfflineQueue)');
+          }
 
           // Return a user-friendly error
-          const friendlyError = new Error('Unable to connect to IPTO servers. Request queued for when connection is restored.');
+          const friendlyError = new Error(skipOfflineQueue
+            ? 'Unable to connect to IPTO servers. Request dropped while offline.'
+            : 'Unable to connect to IPTO servers. Request queued for when connection is restored.');
           friendlyError.isOffline = true;
           return Promise.reject(friendlyError);
         }

@@ -10,9 +10,9 @@
   },
   "deviceId": "auto-generated-on-first-run",
   "api": {
-    "baseUrl": "https://api.ipto.ai",
+    "baseUrl": "https://dev-api.ipto.ai",
     "timeout": 30000,
-    "mode": "production"
+    "mode": "staging"
   },
   "auth": {
     "userId": null,

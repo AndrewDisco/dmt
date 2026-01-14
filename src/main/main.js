@@ -37,6 +37,8 @@ if (appConfig.isDevelopment()) {
 
 // LLM instance
 let llamaInstance = null;
+let llmStatus = 'idle';
+let vlmStatus = 'idle';
 
 // Main orchestrator
 let orchestrator = null;
@@ -366,7 +368,15 @@ ipcMain.handle('process-text-with-llm', async (event, text) => {
 ipcMain.handle('get-llm-status', () => {
   return {
     success: true,
+    state: llmStatus,
     isInitialized: llamaInstance !== null
+  };
+});
+
+ipcMain.handle('get-vlm-status', () => {
+  return {
+    success: true,
+    state: vlmStatus
   };
 });
 
@@ -620,6 +630,19 @@ ipcMain.handle('subscribe-to-processing-updates', async (event) => {
     if (!orchestrator.getSettings().paused) {
       await orchestrator.startBackgroundProcessing();
     }
+    const sendSnapshot = (eventType, data) => {
+      if (event && event.sender && !event.sender.isDestroyed()) {
+        event.sender.send('real-time-update', {
+          eventType,
+          data,
+          timestamp: Date.now()
+        });
+      }
+    };
+    const apiClient = getApiClient();
+    sendSnapshot('api-status', { online: apiClient.isOnline });
+    sendSnapshot('llm-status', { state: llmStatus });
+    sendSnapshot('vlm-status', { state: vlmStatus });
     return {
       success: true
     };
@@ -1318,6 +1341,22 @@ app.on('ready', async () => {
   }
 
   orchestrator = new MainOrchestrator({ powerMonitor });
+  orchestrator.setModelStatus('llm', llmStatus);
+  orchestrator.setModelStatus('vlm', vlmStatus);
+
+  const apiClient = getApiClient();
+  apiClient.on('connection-lost', () => {
+    sendRealTimeUpdate('api-status', { online: false });
+  });
+  apiClient.on('connection-restored', () => {
+    sendRealTimeUpdate('api-status', { online: true });
+  });
+  try {
+    apiClient.isOnline = await apiClient.checkConnection();
+    sendRealTimeUpdate('api-status', { online: apiClient.isOnline });
+  } catch (err) {
+    sendRealTimeUpdate('api-status', { online: apiClient.isOnline });
+  }
 
   // Initialize StatsService for telemetry
   try {
@@ -1361,17 +1400,52 @@ app.on('ready', async () => {
   forwardedEvents.forEach((eventName) => {
     orchestrator.on(eventName, (data) => sendRealTimeUpdate(eventName, data));
   });
+  orchestrator.on('vlm-status', (data) => {
+    vlmStatus = data && data.state ? data.state : 'idle';
+    if (orchestrator) {
+      orchestrator.setModelStatus('vlm', vlmStatus);
+    }
+    sendRealTimeUpdate('vlm-status', data);
+  });
 
-  try {
-    llamaInstance = await initializeLlama();
-  } catch (err) {
-    console.error('Failed to initialize LLM:', err);
-    sendRealTimeUpdate('llm-error', { message: err.message });
+  llmStatus = 'loading';
+  if (orchestrator) {
+    orchestrator.setModelStatus('llm', llmStatus);
   }
+  sendRealTimeUpdate('llm-status', { state: 'loading' });
+  initializeLlama()
+    .then(async (instance) => {
+      llamaInstance = instance;
+      if (llamaInstance) {
+        if (orchestrator) {
+          await orchestrator.setLlamaInstance(llamaInstance);
+        }
+        llmStatus = 'ready';
+        if (orchestrator) {
+          orchestrator.setModelStatus('llm', llmStatus);
+        }
+        sendRealTimeUpdate('llm-status', { state: 'ready' });
+      } else {
+        llmStatus = 'error';
+        if (orchestrator) {
+          orchestrator.setModelStatus('llm', llmStatus);
+        }
+        sendRealTimeUpdate('llm-status', { state: 'error', message: 'LLM unavailable' });
+      }
+    })
+    .catch((err) => {
+      console.error('Failed to initialize LLM:', err);
+      llmStatus = 'error';
+      if (orchestrator) {
+        orchestrator.setModelStatus('llm', llmStatus);
+      }
+      sendRealTimeUpdate('llm-error', { message: err.message });
+      sendRealTimeUpdate('llm-status', { state: 'error', message: err.message });
+    });
 
   const foldersToWatch = initialConfig.selectedFolders || [];
   try {
-    await orchestrator.initialize({ folders: foldersToWatch, llamaInstance });
+    await orchestrator.initialize({ folders: foldersToWatch, llamaInstance: null });
     if (initialConfig.settings && initialConfig.settings.processingPaused) {
       await orchestrator.pauseProcessing();
     }

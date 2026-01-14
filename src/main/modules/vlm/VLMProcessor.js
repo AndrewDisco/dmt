@@ -8,11 +8,16 @@ const EnhancedVLMProcessor = require('./EnhancedVLMProcessor');
  * the new Enhanced VLM Processor with real vision-language model capabilities.
  */
 class VLMProcessor {
-  constructor(vlmInstance) {
+  constructor(options = {}) {
     console.log('⚠️ VLMProcessor: Initializing Enhanced VLM with real model support');
+    const { llamaInstance = null, vlmInstance = null, onStatus = null } = options || {};
     // Create enhanced processor instead of using placeholder
-    this.enhancedProcessor = new EnhancedVLMProcessor();
+    this.enhancedProcessor = new EnhancedVLMProcessor({ llamaInstance, onStatus });
     this.vlmInstance = vlmInstance; // Keep for compatibility
+  }
+
+  isReady() {
+    return !!(this.enhancedProcessor && this.enhancedProcessor.isInitialized);
   }
 
   /**

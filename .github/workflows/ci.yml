@@ -8,6 +8,8 @@ on:
 
 env:
   BUILD_ENV: development
+  NODE_VERSION: '18'
+  NLC_CACHE_VERSION: v1
 
 jobs:
   test:
@@ -18,14 +20,29 @@ jobs:
         with:
           lfs: true
           fetch-depth: 0
+          submodules: recursive
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Cache node-llama-cpp local builds
+        id: cache-nlc
+        uses: actions/cache@v4
+        with:
+          path: node-llama-cpp/llama/localBuilds
+          key: nlc-${{ env.NLC_CACHE_VERSION }}-${{ runner.os }}-x64-node${{ env.NODE_VERSION }}-${{ hashFiles('node-llama-cpp/package.json', 'node-llama-cpp/llama/binariesGithubRelease.json') }}
+
+      - name: Build node-llama-cpp binaries
+        if: steps.cache-nlc.outputs.cache-hit != 'true'
+        run: |
+          NODE_TARGET=$(node -p "process.version")
+          npx --no node-llama-cpp source download --skipBuild --noUsageExample --arch x64 --nodeTarget $NODE_TARGET
+          npx --no node-llama-cpp source build --ciMode --noUsageExample --arch x64 --nodeTarget $NODE_TARGET
 
       - name: Verify configuration system
         run: |
@@ -63,7 +80,7 @@ jobs:
           - os: windows-latest
             platform: win
             arch: x64
-          - os: macos-latest
+          - os: macos-13
             platform: mac
             arch: x64
     steps:
@@ -72,11 +89,12 @@ jobs:
         with:
           lfs: true
           fetch-depth: 0
+          submodules: recursive
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Setup MSBuild (Windows)
         if: matrix.os == 'windows-latest'
@@ -91,13 +109,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Write-Warning "Windows SDK installation failed, but continuing..." }
 
       - name: Setup Python (macOS)
-        if: matrix.os == 'macos-latest'
+        if: matrix.os == 'macos-13'
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
       - name: Install Python setuptools (macOS)
-        if: matrix.os == 'macos-latest'
+        if: matrix.os == 'macos-13'
         run: pip install setuptools
 
       - name: Install dependencies (Windows)
@@ -113,6 +131,28 @@ jobs:
       - name: Install dependencies (Unix)
         if: matrix.os != 'windows-latest'
         run: npm ci
+
+      - name: Cache node-llama-cpp local builds
+        id: cache-nlc
+        uses: actions/cache@v4
+        with:
+          path: node-llama-cpp/llama/localBuilds
+          key: nlc-${{ env.NLC_CACHE_VERSION }}-${{ runner.os }}-${{ matrix.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('node-llama-cpp/package.json', 'node-llama-cpp/llama/binariesGithubRelease.json') }}
+
+      - name: Build node-llama-cpp binaries (Windows)
+        if: matrix.os == 'windows-latest' && steps.cache-nlc.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $nodeTarget = node -p "process.version"
+          npx --no node-llama-cpp source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $nodeTarget
+          npx --no node-llama-cpp source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $nodeTarget
+
+      - name: Build node-llama-cpp binaries (Unix)
+        if: matrix.os != 'windows-latest' && steps.cache-nlc.outputs.cache-hit != 'true'
+        run: |
+          NODE_TARGET=$(node -p "process.version")
+          npx --no node-llama-cpp source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
+          npx --no node-llama-cpp source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
 
       - name: Install system dependencies (Linux)
         if: matrix.os == 'ubuntu-latest'

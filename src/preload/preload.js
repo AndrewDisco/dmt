@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getProcessingStatus: () => ipcRenderer.invoke('get-processing-status'),
   processTextWithLLM: (text) => ipcRenderer.invoke('process-text-with-llm', text),
   getLLMStatus: () => ipcRenderer.invoke('get-llm-status'),
+  getVLMStatus: () => ipcRenderer.invoke('get-vlm-status'),
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   setApiMode: (mode) => ipcRenderer.invoke('set-api-mode', mode),
   triggerUpdateCheck: () => ipcRenderer.invoke('trigger-update-check'),

@@ -2,26 +2,51 @@ const path = require('path');
 const { getAppDataPath, getModelsPath } = require('./utils');
 const fs = require('fs');
 
+function readGgufHeader(filePath) {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(4);
+    const bytesRead = fs.readSync(fd, buf, 0, 4, 0);
+    fs.closeSync(fd);
+    if (bytesRead < 4) {
+      return null;
+    }
+    return buf.toString('utf8');
+  } catch (error) {
+    return null;
+  }
+}
+
+function isGitLfsPointer(filePath) {
+  try {
+    const firstLine = fs.readFileSync(filePath, 'utf8').split('\n')[0];
+    return firstLine.trim() === 'version https://git-lfs.github.com/spec/v1';
+  } catch (error) {
+    return false;
+  }
+}
+
 // Check if model file exists
 function getModelPath() {
-  // First check the standard location
-  const modelPath = path.join(getModelsPath(), 'llm', 'LFM2-350M-UD-Q2_K_XL.gguf');
-  
-  // Check if the model file exists
-  if (fs.existsSync(modelPath)) {
-    return modelPath;
-  }
-  
-  // If not, check if there's a model in the models/llm directory
   const modelsDir = path.join(getModelsPath(), 'llm');
-  if (fs.existsSync(modelsDir)) {
-    const files = fs.readdirSync(modelsDir);
-    const ggufFiles = files.filter(file => file.endsWith('.gguf'));
-    if (ggufFiles.length > 0) {
-      return path.join(modelsDir, ggufFiles[0]);
+  if (!fs.existsSync(modelsDir)) {
+    return null;
+  }
+
+  const ggufFiles = fs.readdirSync(modelsDir)
+    .filter((file) => file.toLowerCase().endsWith('.gguf'))
+    .map((file) => path.join(modelsDir, file));
+
+  for (const modelPath of ggufFiles) {
+    if (isGitLfsPointer(modelPath)) {
+      continue;
+    }
+    const header = readGgufHeader(modelPath);
+    if (header === 'GGUF') {
+      return modelPath;
     }
   }
-  
+
   return null;
 }
 
@@ -40,11 +65,16 @@ async function initializeLlama() {
 
     console.log(`Using LLM model: ${modelPath}`);
 
-    // TEMPORARY: Skip LLM initialization due to native module crash in Electron
-    // The node-llama-cpp native module crashes during ES module import in Electron
-    // TODO: Fix native module compatibility with Electron
-    console.log('LLM initialization temporarily disabled - native module compatibility issue');
-    return null;
+    if (isGitLfsPointer(modelPath)) {
+      console.error('LLM model is a Git LFS pointer. Download the actual GGUF model file (e.g., run `git lfs pull` or replace the file).');
+      return null;
+    }
+
+    const header = readGgufHeader(modelPath);
+    if (header !== 'GGUF') {
+      console.error(`LLM model file does not appear to be a valid GGUF file. Header: ${header || 'unknown'}`);
+      return null;
+    }
 
     // Dynamically import node-llama-cpp
     // Use a child process to test if the module can be loaded
@@ -55,10 +85,12 @@ async function initializeLlama() {
       // Set environment variable to help with library loading
       const nodeLlamaCppPath = require('path').join(__dirname, '../../node-llama-cpp');
       const libPath = require('path').join(nodeLlamaCppPath, 'llama/build/bin');
-      if (process.env.LD_LIBRARY_PATH) {
-        process.env.LD_LIBRARY_PATH = `${libPath}:${process.env.LD_LIBRARY_PATH}`;
-      } else {
-        process.env.LD_LIBRARY_PATH = libPath;
+      if (fs.existsSync(libPath)) {
+        if (process.env.LD_LIBRARY_PATH) {
+          process.env.LD_LIBRARY_PATH = `${libPath}:${process.env.LD_LIBRARY_PATH}`;
+        } else {
+          process.env.LD_LIBRARY_PATH = libPath;
+        }
       }
 
       getLlamaModule = await import('node-llama-cpp');
@@ -73,17 +105,40 @@ async function initializeLlama() {
 
     // Initialize Llama
     console.log('Getting Llama instance...');
-    const llama = await getLlama();
+    const llama = await getLlama({
+      build: 'never',
+      usePrebuiltBinaries: true,
+      skipDownload: true,
+      progressLogs: true
+    });
     console.log('Llama instance obtained, loading model...');
     const model = await llama.loadModel({
       modelPath: modelPath
     });
+
+    await runLlmSelfTest({ llama, model });
 
     console.log('Llama initialized successfully');
     return { llama, model };
   } catch (error) {
     console.error('Failed to initialize Llama:', error.message || error);
     return null;
+  }
+}
+
+async function runLlmSelfTest({ llama, model }) {
+  const { LlamaChatSession } = await import('node-llama-cpp');
+  const context = await model.createContext({ contextSize: 256 });
+  try {
+    const session = new LlamaChatSession({ contextSequence: context.getSequence() });
+    const reply = await session.prompt('Reply with OK.');
+    if (typeof reply !== 'string' || reply.trim().length === 0) {
+      throw new Error('Empty self-test response');
+    }
+  } finally {
+    if (context && typeof context.dispose === 'function') {
+      await context.dispose();
+    }
   }
 }
 
