@@ -83,6 +83,9 @@ jobs:
           - os: macos-13
             platform: mac
             arch: x64
+          - os: macos-14
+            platform: mac
+            arch: universal
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -109,13 +112,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Write-Warning "Windows SDK installation failed, but continuing..." }
 
       - name: Setup Python (macOS)
-        if: matrix.os == 'macos-13'
+        if: startsWith(matrix.os, 'macos')
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
       - name: Install Python setuptools (macOS)
-        if: matrix.os == 'macos-13'
+        if: startsWith(matrix.os, 'macos')
         run: pip install setuptools
 
       - name: Install dependencies (Windows)
@@ -148,11 +151,20 @@ jobs:
           npx --no node-llama-cpp source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $nodeTarget
 
       - name: Build node-llama-cpp binaries (Unix)
-        if: matrix.os != 'windows-latest' && steps.cache-nlc.outputs.cache-hit != 'true'
+        if: matrix.os != 'windows-latest' && steps.cache-nlc.outputs.cache-hit != 'true' && matrix.arch != 'universal'
         run: |
           NODE_TARGET=$(node -p "process.version")
           npx --no node-llama-cpp source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
           npx --no node-llama-cpp source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
+
+      - name: Build node-llama-cpp binaries (Universal macOS)
+        if: matrix.os == 'macos-14' && steps.cache-nlc.outputs.cache-hit != 'true' && matrix.arch == 'universal'
+        run: |
+          NODE_TARGET=$(node -p "process.version")
+          for ARCH in x64 arm64; do
+            npx --no node-llama-cpp source download --skipBuild --noUsageExample --arch $ARCH --nodeTarget $NODE_TARGET
+            npx --no node-llama-cpp source build --ciMode --noUsageExample --arch $ARCH --nodeTarget $NODE_TARGET
+          done
 
       - name: Install system dependencies (Linux)
         if: matrix.os == 'ubuntu-latest'
@@ -192,8 +204,12 @@ jobs:
           ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: true
 
       - name: Test pack build (Unix)
-        if: matrix.os != 'windows-latest'
+        if: matrix.os != 'windows-latest' && matrix.arch != 'universal'
         run: npm run pack:${{ matrix.platform }}
+
+      - name: Test pack build (Universal macOS)
+        if: matrix.os == 'macos-14' && matrix.arch == 'universal'
+        run: npx electron-builder --dir --mac --universal
 
       - name: Verify models excluded (Windows)
         if: matrix.os == 'windows-latest'

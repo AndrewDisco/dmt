@@ -23,7 +23,7 @@ The environment is automatically detected from the tag pattern:
 | Platform | Architectures | Formats |
 |----------|---------------|---------|
 | Windows | x64, ia32, arm64 | `.exe` (NSIS installer), `.zip` |
-| macOS | x64, arm64 | `.dmg`, `.zip` |
+| macOS | x64, arm64, universal | `.dmg`, `.zip` |
 | Linux | x64, arm64, armv7l | `.deb`, `.rpm`, `.AppImage`, `.tar.gz` |
 
 **Features**:
@@ -89,6 +89,7 @@ Windows:
 macOS:
 ├── IPTO-DMT-{version}-mac-x64.dmg
 ├── IPTO-DMT-{version}-mac-arm64.dmg
+├── IPTO-DMT-{version}-mac-universal.dmg
 └── IPTO-DMT-{version}-mac-{arch}.zip
 
 Linux:
