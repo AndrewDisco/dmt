@@ -1,6 +1,9 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, powerMonitor, session } = require('electron');
 const path = require('path');
 
+// Avoid Chromium hang monitor dialogs during long native model loads.
+app.commandLine.appendSwitch('disable-hang-monitor');
+
 // Global error handlers to catch crashes
 process.on('uncaughtException', (error) => {
   console.error('Uncaught Exception:', error);
