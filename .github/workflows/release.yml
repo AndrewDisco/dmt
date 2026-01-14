@@ -14,7 +14,7 @@ env:
   FORCE_COLOR: 1
   ELECTRON_CACHE: ~/.cache/electron
   ELECTRON_BUILDER_CACHE: ~/.cache/electron-builder
-  NODE_VERSION: '18'
+  NODE_VERSION: '20'
   NLC_CACHE_VERSION: v1
 
 jobs:
