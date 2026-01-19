@@ -131,12 +131,10 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: macos-15-intel
+          - os: macos-13
             arch: x64
           - os: macos-14
             arch: arm64
-          - os: macos-14
-            arch: universal
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -178,22 +176,11 @@ jobs:
           key: nlc-${{ env.NLC_CACHE_VERSION }}-${{ runner.os }}-${{ matrix.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('node-llama-cpp/package.json', 'node-llama-cpp/llama/binariesGithubRelease.json') }}
 
       - name: Build node-llama-cpp binaries
-        if: steps.cache-nlc.outputs.cache-hit != 'true' && matrix.arch != 'universal'
+        if: steps.cache-nlc.outputs.cache-hit != 'true'
         run: |
           NODE_TARGET=$(node -p "process.version")
           node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
           node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build node-llama-cpp binaries (universal)
-        if: steps.cache-nlc.outputs.cache-hit != 'true' && matrix.arch == 'universal'
-        run: |
-          NODE_TARGET=$(node -p "process.version")
-          for ARCH in x64 arm64; do
-            node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch $ARCH --nodeTarget $NODE_TARGET
-            node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch $ARCH --nodeTarget $NODE_TARGET
-          done
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
