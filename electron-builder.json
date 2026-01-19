@@ -9,6 +9,8 @@
   "files": [
     "src/**/*",
     "!models/**/*",
+    "!**/*.gguf",
+    "!node_modules/node-llama-cpp/llama/llama.cpp/models/**/*",
     "!node_modules/node-llama-cpp/bins/**/*",
     "node_modules/node-llama-cpp/bins/${os}-${arch}*/**/*",
     "!node_modules/node-llama-cpp/llama/localBuilds/**/*",
