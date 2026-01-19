@@ -188,6 +188,6 @@ Recommended extensions:
 
 ## Next Steps
 
-- Read the [Configuration Guide](./CONFIGURATION.md) for environment setup
-- Review the [Architecture Overview](./architecture/system-overview.md) to understand the codebase
-- Check `.github/workflows/README.md` for CI/CD documentation
+- Read the [Configuration Guide](./configuration.md) for environment setup
+- Review the [Architecture Overview](./architecture.md) to understand the codebase
+- Check [Reference Docs](./reference/) for internal technical specifications

@@ -151,7 +151,7 @@ appConfig.isFeatureEnabled('telemetry');
 
 ## Documentation
 
-- [docs/README.md](./docs/README.md) - Documentation index
-- [docs/SETUP.md](./docs/SETUP.md) - Development setup guide
-- [docs/CONFIGURATION.md](./docs/CONFIGURATION.md) - Configuration system details
-- [.github/workflows/README.md](./.github/workflows/README.md) - CI/CD documentation
+- [docs/setup.md](./docs/setup.md) - Development setup guide
+- [docs/configuration.md](./docs/configuration.md) - Configuration system details
+- [docs/architecture.md](./docs/architecture.md) - System architecture overview
+- [docs/reference/](./docs/reference/) - Internal technical specifications

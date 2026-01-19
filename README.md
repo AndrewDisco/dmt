@@ -74,18 +74,24 @@ npm run dev
 npm run build
 
 # Build for specific platforms
-npm run build:win
-npm run build:mac
-npm run build:linux
+npm run build:win     # Windows (x64, ia32, arm64)
+npm run build:mac     # macOS (x64, arm64)
+npm run build:linux   # Linux (x64, arm64, armv7l)
+
+# Environment-specific builds
+npm run build:dev       # Development (localhost API)
+npm run build:staging   # Staging API
+npm run build            # Production API (default)
 ```
 
-See [docs/SETUP.md](./docs/SETUP.md) for detailed development setup instructions.
+See [docs/setup.md](./docs/setup.md) for detailed development setup instructions.
 
 ## Documentation
 
-- [Setup Guide](./docs/SETUP.md) - Development environment setup
-- [Configuration](./docs/CONFIGURATION.md) - Configuration options and environments
-- [Architecture](./docs/architecture/system-overview.md) - Technical architecture overview
+- [Setup Guide](./docs/setup.md) - Development environment setup
+- [Configuration](./docs/configuration.md) - Configuration options and environments
+- [Architecture](./docs/architecture.md) - Technical architecture overview
+- [Reference Docs](./docs/reference/) - Internal technical specifications
 
 ## License
 

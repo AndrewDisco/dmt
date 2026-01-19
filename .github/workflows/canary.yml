@@ -1,0 +1,439 @@
+name: Canary Build
+
+on:
+  schedule:
+    - cron: '0 0 * * 0'  # Weekly on Sunday at 00:00 UTC
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Branch to build from'
+        required: false
+        default: 'main'
+        type: string
+
+env:
+  FORCE_COLOR: 1
+  ELECTRON_CACHE: ~/.cache/electron
+  ELECTRON_BUILDER_CACHE: ~/.cache/electron-builder
+  NODE_VERSION: '20'
+  NLC_CACHE_VERSION: v1
+  BUILD_ENV: development
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || 'main' }}
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build node-llama-cpp TypeScript
+        shell: pwsh
+        run: |
+          cd node-llama-cpp
+          npm install
+          npm run build
+          cd ..
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Add Windows SDK
+        shell: pwsh
+        run: |
+          Write-Host "Installing Windows SDK..."
+          choco install windows-sdk-10-version-2004-all -y
+          if ($LASTEXITCODE -ne 0) { Write-Warning "Windows SDK installation failed, but continuing..." }
+
+      - name: Install dependencies
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $env:CI = "true"
+          $env:npm_config_yes = "true"
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
+        env:
+          CI: true
+          npm_config_build_from_source: false
+
+      - name: Cache node-llama-cpp local builds
+        id: cache-nlc
+        uses: actions/cache@v4
+        with:
+          path: node-llama-cpp/llama/localBuilds
+          key: nlc-${{ env.NLC_CACHE_VERSION }}-${{ runner.os }}-${{ matrix.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('node-llama-cpp/package.json', 'node-llama-cpp/llama/binariesGithubRelease.json') }}
+
+      - name: Build node-llama-cpp binaries
+        if: steps.cache-nlc.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $nodeTarget = node -p "process.version"
+          node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $nodeTarget
+          node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $nodeTarget
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare build configuration
+        shell: pwsh
+        run: |
+          Write-Host "Preparing build configuration for: ${{ env.BUILD_ENV }}"
+          node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
+          if ($LASTEXITCODE -ne 0) { throw "Build config preparation failed" }
+
+      - name: Build CSS
+        shell: pwsh
+        run: npm run build:css
+
+      - name: Build Windows ${{ matrix.arch }}
+        shell: pwsh
+        run: |
+          npx electron-builder --win --${{ matrix.arch }}
+          if ($LASTEXITCODE -ne 0) { throw "Electron builder failed" }
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: true
+
+      - name: Verify no models in build
+        shell: pwsh
+        run: |
+          $models = Get-ChildItem -Path dist -Recurse -Filter "*.gguf" -ErrorAction SilentlyContinue
+          if ($models) {
+            Write-Error "ERROR: Model files found in build output!"
+            exit 1
+          }
+          Write-Host "Build verification passed - no model files included"
+
+      - name: Upload Windows ${{ matrix.arch }} artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: |
+            dist/*.exe
+            dist/*.zip
+          retention-days: 5
+
+  build-macos:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: macos-15-intel
+            arch: x64
+          - os: macos-14
+            arch: arm64
+          - os: macos-14
+            arch: universal
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || 'main' }}
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build node-llama-cpp TypeScript
+        run: |
+          cd node-llama-cpp
+          npm install
+          npm run build
+          cd ..
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python setuptools
+        run: pip install setuptools
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache node-llama-cpp local builds
+        id: cache-nlc
+        uses: actions/cache@v4
+        with:
+          path: node-llama-cpp/llama/localBuilds
+          key: nlc-${{ env.NLC_CACHE_VERSION }}-${{ runner.os }}-${{ matrix.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('node-llama-cpp/package.json', 'node-llama-cpp/llama/binariesGithubRelease.json') }}
+
+      - name: Build node-llama-cpp binaries
+        if: steps.cache-nlc.outputs.cache-hit != 'true' && matrix.arch != 'universal'
+        run: |
+          NODE_TARGET=$(node -p "process.version")
+          node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
+          node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build node-llama-cpp binaries (universal)
+        if: steps.cache-nlc.outputs.cache-hit != 'true' && matrix.arch == 'universal'
+        run: |
+          NODE_TARGET=$(node -p "process.version")
+          for ARCH in x64 arm64; do
+            node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch $ARCH --nodeTarget $NODE_TARGET
+            node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch $ARCH --nodeTarget $NODE_TARGET
+          done
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare build configuration
+        run: |
+          echo "Preparing build configuration for: ${{ env.BUILD_ENV }}"
+          node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
+
+      - name: Build CSS
+        run: npm run build:css
+
+      - name: Import Code-Signing Certificates
+        if: ${{ env.CSC_LINK != '' }}
+        uses: apple-actions/import-codesign-certs@v2
+        with:
+          p12-file-base64: ${{ secrets.CSC_LINK }}
+          p12-password: ${{ secrets.CSC_KEY_PASSWORD }}
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+
+      - name: Build macOS ${{ matrix.arch }}
+        run: npx electron-builder --mac --${{ matrix.arch }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Verify no models in build
+        run: |
+          if find dist -name "*.gguf" | grep -q .; then
+            echo "ERROR: Model files found in build output!"
+            exit 1
+          fi
+          echo "Build verification passed - no model files included"
+
+      - name: Upload macOS ${{ matrix.arch }} artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          retention-days: 5
+
+  build-linux:
+    runs-on: ubuntu-20.04
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || 'main' }}
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build node-llama-cpp TypeScript
+        run: |
+          cd node-llama-cpp
+          npm install
+          npm run build
+          cd ..
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libnss3-dev \
+            libatk-bridge2.0-dev \
+            libgtk-3-dev \
+            libdrm2 \
+            libxss1 \
+            libasound2-dev \
+            libxtst6 \
+            libxrandr2 \
+            libpangocairo-1.0-0 \
+            libgtk-3-0 \
+            libgbm1 \
+            libxkbcommon0 \
+            libxdamage1 \
+            libxfixes3 \
+            libcups2 \
+            rpm \
+            fakeroot \
+            dpkg
+
+      - name: Install cross compiler toolchains (arm64)
+        if: matrix.arch == 'arm64'
+        run: sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache node-llama-cpp local builds
+        id: cache-nlc
+        uses: actions/cache@v4
+        with:
+          path: node-llama-cpp/llama/localBuilds
+          key: nlc-${{ env.NLC_CACHE_VERSION }}-${{ runner.os }}-${{ matrix.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('node-llama-cpp/package.json', 'node-llama-cpp/llama/binariesGithubRelease.json') }}
+
+      - name: Build node-llama-cpp binaries
+        if: steps.cache-nlc.outputs.cache-hit != 'true'
+        run: |
+          NODE_TARGET=$(node -p "process.version")
+          node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
+          node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare build configuration
+        run: |
+          echo "Preparing build configuration for: ${{ env.BUILD_ENV }}"
+          node scripts/prepare-build-config.js ${{ env.BUILD_ENV }}
+
+      - name: Build CSS
+        run: npm run build:css
+
+      - name: Build Linux ${{ matrix.arch }}
+        run: npx electron-builder --linux --${{ matrix.arch }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify no models in build
+        run: |
+          if find dist -name "*.gguf" | grep -q .; then
+            echo "ERROR: Model files found in build output!"
+            exit 1
+          fi
+          echo "Build verification passed - no model files included"
+
+      - name: Upload Linux ${{ matrix.arch }} artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+            dist/*.tar.gz
+          retention-days: 5
+
+  create-latest-release:
+    needs: [build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || 'main' }}
+          fetch-depth: 0
+
+      - name: Get commit info
+        id: commit
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+          echo "short_sha=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+          echo "date=$(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> $GITHUB_OUTPUT
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Organize artifacts
+        run: |
+          mkdir -p release-assets
+
+          # Copy all installer files
+          find artifacts -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" \) -exec cp {} release-assets/ \;
+
+          # Copy archives
+          find artifacts -name "*.tar.gz" -exec cp {} release-assets/ \;
+          find artifacts -name "*.zip" -exec cp {} release-assets/ \; 2>/dev/null || true
+
+          echo "Release assets:"
+          ls -la release-assets/
+
+          # Create build metadata
+          cat > release-assets/BUILD_INFO.txt << EOF
+          Build Type: Canary (Development)
+          Branch: ${{ inputs.branch || 'main' }}
+          Build Date: ${{ steps.commit.outputs.date }}
+          Git Commit: ${{ steps.commit.outputs.sha }}
+          EOF
+
+          # Create checksums
+          cd release-assets
+          sha256sum * | grep -v CHECKSUMS.txt | grep -v BUILD_INFO.txt > CHECKSUMS.txt
+          cd ..
+
+      - name: Delete existing latest release
+        run: |
+          gh release delete latest --yes || true
+          git push origin :refs/tags/latest || true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create latest release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: latest
+          name: Latest Canary Build
+          body: |
+            **Automated canary build from ${{ inputs.branch || 'main' }} branch**
+
+            - **Commit:** ${{ steps.commit.outputs.sha }}
+            - **Short SHA:** ${{ steps.commit.outputs.short_sha }}
+            - **Build Date:** ${{ steps.commit.outputs.date }}
+            - **Environment:** Development
+
+            These are development builds and may be unstable. Use for testing only.
+
+            ---
+            *This release is automatically updated weekly or on manual trigger.*
+          draft: false
+          prerelease: true
+          files: release-assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Summary
+        run: |
+          echo "## Canary Build Summary" >> $GITHUB_STEP_SUMMARY
+          echo "- **Branch:** ${{ inputs.branch || 'main' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Commit:** ${{ steps.commit.outputs.short_sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Date:** ${{ steps.commit.outputs.date }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Artifacts" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          ls -la release-assets/ >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Checksums" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat release-assets/CHECKSUMS.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
