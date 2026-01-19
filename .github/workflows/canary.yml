@@ -65,7 +65,7 @@ jobs:
         run: |
           cd node-llama-cpp
           # Create empty postcss config to prevent vite from loading parent's config
-          "module.exports = {}" | Out-File -FilePath postcss.config.js -Encoding utf8
+          "module.exports = {}" | Out-File -FilePath postcss.config.cjs -Encoding utf8
           npm install
           npm run build
           cd ..
@@ -165,7 +165,7 @@ jobs:
         run: |
           cd node-llama-cpp
           # Create empty postcss config to prevent vite from loading parent's config
-          echo "module.exports = {}" > postcss.config.js
+          echo "module.exports = {}" > postcss.config.cjs
           npm install
           npm run build
           cd ..
@@ -293,7 +293,7 @@ jobs:
         run: |
           cd node-llama-cpp
           # Create empty postcss config to prevent vite from loading parent's config
-          echo "module.exports = {}" > postcss.config.js
+          echo "module.exports = {}" > postcss.config.cjs
           npm install
           npm run build
           cd ..
