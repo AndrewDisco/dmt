@@ -1,7 +1,27 @@
 const path = require('path');
 const fs = require('fs');
+const fsPromises = fs.promises;
 const { getModelsPath } = require('../../utils');
 
+// Async version for non-blocking file header reading
+async function readGgufHeaderAsync(filePath) {
+  let fd;
+  try {
+    fd = await fsPromises.open(filePath, 'r');
+    const buf = Buffer.alloc(4);
+    const { bytesRead } = await fd.read(buf, 0, 4, 0);
+    if (bytesRead < 4) {
+      return null;
+    }
+    return buf.toString('utf8');
+  } catch (error) {
+    return null;
+  } finally {
+    if (fd) await fd.close();
+  }
+}
+
+// Sync version kept for compatibility
 function readGgufHeader(filePath) {
   try {
     const fd = fs.openSync(filePath, 'r');
@@ -17,6 +37,18 @@ function readGgufHeader(filePath) {
   }
 }
 
+// Async version for non-blocking LFS pointer check
+async function isGitLfsPointerAsync(filePath) {
+  try {
+    const content = await fsPromises.readFile(filePath, 'utf8');
+    const firstLine = content.split('\n')[0];
+    return firstLine.trim() === 'version https://git-lfs.github.com/spec/v1';
+  } catch (error) {
+    return false;
+  }
+}
+
+// Sync version kept for compatibility
 function isGitLfsPointer(filePath) {
   try {
     const firstLine = fs.readFileSync(filePath, 'utf8').split('\n')[0];
@@ -91,6 +123,9 @@ class EnhancedVLMProcessor {
       console.log('🚀 Initializing Enhanced VLM Processor...');
       this.emitStatus('loading');
 
+      // Yield to event loop so renderer can display loading UI before sync operations
+      await new Promise(resolve => setImmediate(resolve));
+
       // Dynamic import of node-llama-cpp
       const {
         getLlama,
@@ -109,23 +144,45 @@ class EnhancedVLMProcessor {
       }
       const llama = this.llamaInstance.llama ? this.llamaInstance.llama : this.llamaInstance;
 
-      // Get model paths
-      const modelPath = this.getVLMModelPath();
-      const projectorPath = this.getVLMProjectorPath();
-      if (!modelPath || !fs.existsSync(modelPath)) {
+      // Yield before model path discovery
+      await new Promise(resolve => setImmediate(resolve));
+
+      // Get model paths (using async version to keep UI responsive)
+      const modelPath = await this.getVLMModelPathAsync();
+      const projectorPath = await this.getVLMProjectorPathAsync();
+
+      // Yield before file validation
+      await new Promise(resolve => setImmediate(resolve));
+
+      if (!modelPath) {
+        throw new Error('VLM model not found');
+      }
+      try {
+        await fsPromises.access(modelPath);
+      } catch {
         throw new Error(`VLM model not found at path: ${modelPath}`);
       }
-      if (!projectorPath || !fs.existsSync(projectorPath)) {
+
+      if (!projectorPath) {
+        throw new Error('VLM projector not found');
+      }
+      try {
+        await fsPromises.access(projectorPath);
+      } catch {
         throw new Error(`VLM projector not found at path: ${projectorPath}`);
       }
-      if (isGitLfsPointer(modelPath) || isGitLfsPointer(projectorPath)) {
+
+      if (await isGitLfsPointerAsync(modelPath) || await isGitLfsPointerAsync(projectorPath)) {
         throw new Error('VLM model/projector is a Git LFS pointer. Download the actual GGUF files.');
       }
-      const modelHeader = readGgufHeader(modelPath);
-      const projectorHeader = readGgufHeader(projectorPath);
+      const modelHeader = await readGgufHeaderAsync(modelPath);
+      const projectorHeader = await readGgufHeaderAsync(projectorPath);
       if (modelHeader !== 'GGUF' || projectorHeader !== 'GGUF') {
         throw new Error('VLM model/projector does not appear to be a valid GGUF file.');
       }
+
+      // Yield before heavy model loading
+      await new Promise(resolve => setImmediate(resolve));
 
       console.log(`📁 Loading VLM model: ${path.basename(modelPath)}`);
 
@@ -205,7 +262,26 @@ Respond with detailed, structured analysis that can be used for content manageme
   }
 
   /**
-   * Get the path to the VLM model file
+   * Get the path to the VLM model file (async version)
+   */
+  async getVLMModelPathAsync() {
+    const modelsDir = path.join(getModelsPath(), 'vlm');
+    try {
+      await fsPromises.access(modelsDir);
+      const files = await fsPromises.readdir(modelsDir);
+      const candidates = files
+        .filter((file) => file.toLowerCase().endsWith('.gguf') && !file.toLowerCase().includes('mmproj'));
+      if (candidates.length > 0) {
+        return path.join(modelsDir, candidates[0]);
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  /**
+   * Get the path to the VLM model file (sync version for compatibility)
    */
   getVLMModelPath() {
     const modelsDir = path.join(getModelsPath(), 'vlm');
@@ -221,7 +297,26 @@ Respond with detailed, structured analysis that can be used for content manageme
   }
 
   /**
-   * Get the path to the VLM projector file
+   * Get the path to the VLM projector file (async version)
+   */
+  async getVLMProjectorPathAsync() {
+    const modelsDir = path.join(getModelsPath(), 'vlm');
+    try {
+      await fsPromises.access(modelsDir);
+      const files = await fsPromises.readdir(modelsDir);
+      const candidates = files
+        .filter((file) => file.toLowerCase().endsWith('.gguf') && file.toLowerCase().includes('mmproj'));
+      if (candidates.length > 0) {
+        return path.join(modelsDir, candidates[0]);
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  /**
+   * Get the path to the VLM projector file (sync version for compatibility)
    */
   getVLMProjectorPath() {
     const modelsDir = path.join(getModelsPath(), 'vlm');

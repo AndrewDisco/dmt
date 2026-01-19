@@ -68,7 +68,7 @@ class TelemetryService extends EventEmitter {
     try {
       const devicePayload = await this.deviceIdentifier.getDevicePayload();
 
-      const response = await this.apiClient.post('/telemetry/scan', {
+      const response = await this.apiClient.post('/api/v1/telemetry/scan', {
         device: {
           hardware_id: devicePayload.hardware_id,
           installation_id: devicePayload.installation_id,
@@ -122,7 +122,7 @@ class TelemetryService extends EventEmitter {
   async getDeviceSummary() {
     try {
       const hardwareId = await this.deviceIdentifier.getHardwareId();
-      const response = await this.apiClient.get(`/telemetry/device/${hardwareId}/summary`);
+      const response = await this.apiClient.get(`/api/v1/telemetry/device/${hardwareId}/summary`);
 
       return {
         success: true,
@@ -152,7 +152,7 @@ class TelemetryService extends EventEmitter {
       if (options.content_category) params.append('content_category', options.content_category);
 
       const queryString = params.toString();
-      const url = `/telemetry/device/${hardwareId}/files${queryString ? '?' + queryString : ''}`;
+      const url = `/api/v1/telemetry/device/${hardwareId}/files${queryString ? '?' + queryString : ''}`;
 
       const response = await this.apiClient.get(url);
 
@@ -176,7 +176,7 @@ class TelemetryService extends EventEmitter {
   async getClaimStatus() {
     try {
       const hardwareId = await this.deviceIdentifier.getHardwareId();
-      const response = await this.apiClient.get(`/telemetry/device/${hardwareId}/status`);
+      const response = await this.apiClient.get(`/api/v1/telemetry/device/${hardwareId}/status`);
 
       return {
         success: true,
@@ -201,7 +201,7 @@ class TelemetryService extends EventEmitter {
    */
   async getUserInsights() {
     try {
-      const response = await this.apiClient.get('/telemetry/insights');
+      const response = await this.apiClient.get('/api/v1/telemetry/insights');
 
       return {
         success: true,
@@ -224,7 +224,7 @@ class TelemetryService extends EventEmitter {
     try {
       const devicePayload = await this.deviceIdentifier.getDevicePayload();
 
-      const response = await this.apiClient.post('/telemetry/claim', {
+      const response = await this.apiClient.post('/api/v1/telemetry/claim', {
         hardware_id: devicePayload.hardware_id,
         installation_id: devicePayload.installation_id
       });
@@ -260,7 +260,7 @@ class TelemetryService extends EventEmitter {
    */
   async getClaimedDevices() {
     try {
-      const response = await this.apiClient.get('/telemetry/devices');
+      const response = await this.apiClient.get('/api/v1/telemetry/devices');
 
       return {
         success: true,
@@ -288,7 +288,7 @@ class TelemetryService extends EventEmitter {
       if (options.content_category) params.append('content_category', options.content_category);
 
       const queryString = params.toString();
-      const url = `/telemetry/files${queryString ? '?' + queryString : ''}`;
+      const url = `/api/v1/telemetry/files${queryString ? '?' + queryString : ''}`;
 
       const response = await this.apiClient.get(url);
 
@@ -356,7 +356,7 @@ class TelemetryService extends EventEmitter {
       const devicePayload = await this.deviceIdentifier.getDevicePayload();
       const normalizedFile = this.batcher._normalizeFileData(fileData);
 
-      const response = await this.apiClient.post('/telemetry/scan', {
+      const response = await this.apiClient.post('/api/v1/telemetry/scan', {
         device: {
           hardware_id: devicePayload.hardware_id,
           installation_id: devicePayload.installation_id,

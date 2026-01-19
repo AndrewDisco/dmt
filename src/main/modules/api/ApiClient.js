@@ -106,7 +106,7 @@ class ApiClient extends EventEmitter {
 
             // Attempt token refresh with device validation
             const response = await axios.post(
-              `${this.baseURL}/auth/device/refresh`,
+              `${this.baseURL}/api/v1/auth/device/refresh`,
               {
                 refresh_token: refreshToken,
                 hardware_id: devicePayload.hardware_id,

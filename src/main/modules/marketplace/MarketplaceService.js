@@ -37,7 +37,7 @@ class MarketplaceService extends EventEmitter {
       if (options.sort_order) params.append('sort_order', options.sort_order);
 
       const queryString = params.toString();
-      const url = `/marketplace${queryString ? '?' + queryString : ''}`;
+      const url = `/api/v1/marketplace${queryString ? '?' + queryString : ''}`;
 
       const response = await this.apiClient.get(url);
 
@@ -64,7 +64,7 @@ class MarketplaceService extends EventEmitter {
    */
   async getListing(listingId) {
     try {
-      const response = await this.apiClient.get(`/marketplace/${listingId}`);
+      const response = await this.apiClient.get(`/api/v1/marketplace/${listingId}`);
 
       return {
         success: true,
@@ -85,7 +85,7 @@ class MarketplaceService extends EventEmitter {
    */
   async purchase(listingId) {
     try {
-      const response = await this.apiClient.post(`/marketplace/${listingId}/purchase`);
+      const response = await this.apiClient.post(`/api/v1/marketplace/${listingId}/purchase`);
 
       this.emit('purchase-completed', {
         listingId,
@@ -123,7 +123,7 @@ class MarketplaceService extends EventEmitter {
       if (options.page_size) params.append('page_size', options.page_size);
 
       const queryString = params.toString();
-      const url = `/marketplace/purchases${queryString ? '?' + queryString : ''}`;
+      const url = `/api/v1/marketplace/purchases${queryString ? '?' + queryString : ''}`;
 
       const response = await this.apiClient.get(url);
 
@@ -151,7 +151,7 @@ class MarketplaceService extends EventEmitter {
    */
   async getFeatured(limit = 10) {
     try {
-      const response = await this.apiClient.get(`/marketplace/featured?limit=${limit}`);
+      const response = await this.apiClient.get(`/api/v1/marketplace/featured?limit=${limit}`);
 
       return {
         success: true,
@@ -171,7 +171,7 @@ class MarketplaceService extends EventEmitter {
    */
   async getCategories() {
     try {
-      const response = await this.apiClient.get('/marketplace/categories');
+      const response = await this.apiClient.get('/api/v1/marketplace/categories');
 
       return {
         success: true,

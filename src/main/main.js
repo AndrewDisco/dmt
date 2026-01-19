@@ -1415,7 +1415,11 @@ app.on('ready', async () => {
   if (orchestrator) {
     orchestrator.setModelStatus('llm', llmStatus);
   }
-  sendRealTimeUpdate('llm-status', { state: 'loading' });
+  sendRealTimeUpdate('llm-status', { state: 'loading', message: 'Initializing LLM...' });
+
+  // Yield to event loop so renderer can display loading UI before heavy operations
+  await new Promise(resolve => setImmediate(resolve));
+
   initializeLlama()
     .then(async (instance) => {
       llamaInstance = instance;

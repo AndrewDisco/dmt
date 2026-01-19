@@ -75,7 +75,7 @@ class AuthService extends EventEmitter {
         requestBody.full_name = fullName;
       }
 
-      const response = await this.apiClient.post('/auth/device/magic-link', requestBody);
+      const response = await this.apiClient.post('/api/v1/auth/device/magic-link', requestBody);
 
       if (response.session_token) {
         this.emit('magic-link-sent', {
@@ -154,7 +154,7 @@ class AuthService extends EventEmitter {
     }
 
     try {
-      const response = await this.apiClient.get(`/auth/device/status/${sessionToken}`);
+      const response = await this.apiClient.get(`/api/v1/auth/device/status/${sessionToken}`);
 
       if (response.status === 'pending') {
         this.emit('auth-polling-status', { status: 'pending', message: response.message });
@@ -235,7 +235,7 @@ class AuthService extends EventEmitter {
     try {
       const devicePayload = await this.deviceIdentifier.getDevicePayload();
 
-      const response = await this.apiClient.post('/telemetry/claim', {
+      const response = await this.apiClient.post('/api/v1/telemetry/claim', {
         hardware_id: devicePayload.hardware_id,
         installation_id: devicePayload.installation_id
       });
@@ -312,7 +312,7 @@ class AuthService extends EventEmitter {
       }
 
       // Fetch updated user data
-      const response = await this.apiClient.get('/users/me');
+      const response = await this.apiClient.get('/api/v1/auth/me');
 
       if (response && response.id) {
         // Update stored user data
@@ -364,7 +364,7 @@ class AuthService extends EventEmitter {
 
       // Call logout endpoint (best effort, don't fail if offline)
       try {
-        await this.apiClient.post('/auth/device/logout', {
+        await this.apiClient.post('/api/v1/auth/device/logout', {
           hardware_id: devicePayload.hardware_id,
           installation_id: devicePayload.installation_id
         });

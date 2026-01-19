@@ -367,7 +367,8 @@ class IPTOLicensingSystem extends EventEmitter {
 
     try {
       const apiClient = getApiClient();
-      const response = await apiClient.post(`/api/v1/licenses/${licenseId}/verify`, {
+      const response = await apiClient.post('/api/v1/licenses/verify', {
+        license_key: licenseId,
         file_hash: fileHash
       });
 

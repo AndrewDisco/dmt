@@ -1,7 +1,26 @@
 const path = require('path');
 const { getAppDataPath, getModelsPath } = require('./utils');
 const fs = require('fs');
+const fsPromises = fs.promises;
 
+async function readGgufHeaderAsync(filePath) {
+  let fd;
+  try {
+    fd = await fsPromises.open(filePath, 'r');
+    const buf = Buffer.alloc(4);
+    const { bytesRead } = await fd.read(buf, 0, 4, 0);
+    if (bytesRead < 4) {
+      return null;
+    }
+    return buf.toString('utf8');
+  } catch (error) {
+    return null;
+  } finally {
+    if (fd) await fd.close();
+  }
+}
+
+// Sync version kept for compatibility with other modules
 function readGgufHeader(filePath) {
   try {
     const fd = fs.openSync(filePath, 'r');
@@ -17,6 +36,17 @@ function readGgufHeader(filePath) {
   }
 }
 
+async function isGitLfsPointerAsync(filePath) {
+  try {
+    const content = await fsPromises.readFile(filePath, 'utf8');
+    const firstLine = content.split('\n')[0];
+    return firstLine.trim() === 'version https://git-lfs.github.com/spec/v1';
+  } catch (error) {
+    return false;
+  }
+}
+
+// Sync version kept for compatibility
 function isGitLfsPointer(filePath) {
   try {
     const firstLine = fs.readFileSync(filePath, 'utf8').split('\n')[0];
@@ -26,7 +56,38 @@ function isGitLfsPointer(filePath) {
   }
 }
 
-// Check if model file exists
+// Async version - Check if model file exists
+async function getModelPathAsync() {
+  const modelsDir = path.join(getModelsPath(), 'llm');
+
+  try {
+    await fsPromises.access(modelsDir);
+  } catch {
+    return null;
+  }
+
+  const files = await fsPromises.readdir(modelsDir);
+  const ggufFiles = files
+    .filter((file) => file.toLowerCase().endsWith('.gguf'))
+    .map((file) => path.join(modelsDir, file));
+
+  for (const modelPath of ggufFiles) {
+    // Yield between file checks to keep UI responsive
+    await new Promise(resolve => setImmediate(resolve));
+
+    if (await isGitLfsPointerAsync(modelPath)) {
+      continue;
+    }
+    const header = await readGgufHeaderAsync(modelPath);
+    if (header === 'GGUF') {
+      return modelPath;
+    }
+  }
+
+  return null;
+}
+
+// Sync version kept for compatibility
 function getModelPath() {
   const modelsDir = path.join(getModelsPath(), 'llm');
   if (!fs.existsSync(modelsDir)) {
@@ -55,8 +116,11 @@ async function initializeLlama() {
   try {
     console.log('Initializing Llama...');
 
-    // Check if model file exists
-    const modelPath = getModelPath();
+    // Yield to event loop so renderer can display loading UI
+    await new Promise(resolve => setImmediate(resolve));
+
+    // Check if model file exists (using async version to keep UI responsive)
+    const modelPath = await getModelPathAsync();
 
     if (!modelPath) {
       console.log('No LLM model found. LLM processing will be disabled.');
@@ -65,12 +129,15 @@ async function initializeLlama() {
 
     console.log(`Using LLM model: ${modelPath}`);
 
-    if (isGitLfsPointer(modelPath)) {
+    // Yield again before validation checks
+    await new Promise(resolve => setImmediate(resolve));
+
+    if (await isGitLfsPointerAsync(modelPath)) {
       console.error('LLM model is a Git LFS pointer. Download the actual GGUF model file (e.g., run `git lfs pull` or replace the file).');
       return null;
     }
 
-    const header = readGgufHeader(modelPath);
+    const header = await readGgufHeaderAsync(modelPath);
     if (header !== 'GGUF') {
       console.error(`LLM model file does not appear to be a valid GGUF file. Header: ${header || 'unknown'}`);
       return null;
@@ -103,6 +170,9 @@ async function initializeLlama() {
     const { getLlama } = getLlamaModule;
     console.log('node-llama-cpp imported successfully');
 
+    // Yield before Llama initialization
+    await new Promise(resolve => setImmediate(resolve));
+
     // Initialize Llama
     console.log('Getting Llama instance...');
     const llama = await getLlama({
@@ -111,6 +181,10 @@ async function initializeLlama() {
       skipDownload: true,
       progressLogs: true
     });
+
+    // Yield before model loading (the heaviest operation)
+    await new Promise(resolve => setImmediate(resolve));
+
     console.log('Llama instance obtained, loading model...');
     const model = await llama.loadModel({
       modelPath: modelPath

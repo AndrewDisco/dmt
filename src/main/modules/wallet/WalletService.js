@@ -30,7 +30,7 @@ class WalletService extends EventEmitter {
         };
       }
 
-      const response = await this.apiClient.get('/wallet');
+      const response = await this.apiClient.get('/api/v1/wallet');
 
       // Update cache
       this.cachedBalance = {
@@ -75,7 +75,7 @@ class WalletService extends EventEmitter {
       if (options.end_date) params.append('end_date', options.end_date);
 
       const queryString = params.toString();
-      const url = `/wallet/transactions${queryString ? '?' + queryString : ''}`;
+      const url = `/api/v1/wallet/transactions${queryString ? '?' + queryString : ''}`;
 
       const response = await this.apiClient.get(url);
 
@@ -102,7 +102,7 @@ class WalletService extends EventEmitter {
    */
   async getTransaction(transactionId) {
     try {
-      const response = await this.apiClient.get(`/wallet/transactions/${transactionId}`);
+      const response = await this.apiClient.get(`/api/v1/wallet/transactions/${transactionId}`);
 
       return {
         success: true,
