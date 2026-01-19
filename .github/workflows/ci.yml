@@ -31,6 +31,8 @@ jobs:
       - name: Build node-llama-cpp TypeScript
         run: |
           cd node-llama-cpp
+          # Create empty postcss config to prevent vite from loading parent's config
+          echo "module.exports = {}" > postcss.config.js
           npm install
           npm run build
           cd ..
@@ -145,6 +147,8 @@ jobs:
         shell: pwsh
         run: |
           cd node-llama-cpp
+          # Create empty postcss config to prevent vite from loading parent's config
+          "module.exports = {}" | Out-File -FilePath postcss.config.js -Encoding utf8
           npm install
           npm run build
           cd ..
@@ -153,6 +157,8 @@ jobs:
         if: matrix.os != 'windows-latest'
         run: |
           cd node-llama-cpp
+          # Create empty postcss config to prevent vite from loading parent's config
+          echo "module.exports = {}" > postcss.config.js
           npm install
           npm run build
           cd ..
