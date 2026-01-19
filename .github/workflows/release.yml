@@ -118,6 +118,8 @@ jobs:
           $nodeTarget = node -p "process.version"
           node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $nodeTarget
           node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $nodeTarget
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Prepare build configuration
         shell: pwsh
@@ -215,6 +217,8 @@ jobs:
           NODE_TARGET=$(node -p "process.version")
           node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
           node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build node-llama-cpp binaries (universal)
         if: steps.cache-nlc.outputs.cache-hit != 'true' && matrix.arch == 'universal'
@@ -224,6 +228,8 @@ jobs:
             node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch $ARCH --nodeTarget $NODE_TARGET
             node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch $ARCH --nodeTarget $NODE_TARGET
           done
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Prepare build configuration
         run: |
@@ -350,6 +356,8 @@ jobs:
           NODE_TARGET=$(node -p "process.version")
           node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
           node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Prepare build configuration
         run: |

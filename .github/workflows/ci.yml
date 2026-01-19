@@ -48,6 +48,8 @@ jobs:
           NODE_TARGET=$(node -p "process.version")
           node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch x64 --nodeTarget $NODE_TARGET
           node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch x64 --nodeTarget $NODE_TARGET
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify configuration system
         run: |
@@ -172,6 +174,8 @@ jobs:
           $nodeTarget = node -p "process.version"
           node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $nodeTarget
           node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $nodeTarget
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build node-llama-cpp binaries (Unix)
         if: matrix.os != 'windows-latest' && steps.cache-nlc.outputs.cache-hit != 'true' && matrix.arch != 'universal'
@@ -179,6 +183,8 @@ jobs:
           NODE_TARGET=$(node -p "process.version")
           node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
           node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch ${{ matrix.arch }} --nodeTarget $NODE_TARGET
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build node-llama-cpp binaries (Universal macOS)
         if: matrix.os == 'macos-14' && steps.cache-nlc.outputs.cache-hit != 'true' && matrix.arch == 'universal'
@@ -188,6 +194,8 @@ jobs:
             node ./node-llama-cpp/dist/cli/cli.js source download --skipBuild --noUsageExample --arch $ARCH --nodeTarget $NODE_TARGET
             node ./node-llama-cpp/dist/cli/cli.js source build --ciMode --noUsageExample --arch $ARCH --nodeTarget $NODE_TARGET
           done
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install system dependencies (Linux)
         if: matrix.os == 'ubuntu-latest'
