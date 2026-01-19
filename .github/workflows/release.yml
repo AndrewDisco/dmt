@@ -94,14 +94,15 @@ jobs:
 
       - name: Install dependencies
         shell: pwsh
+        timeout-minutes: 10
         run: |
-          Remove-Item package-lock.json -Force -ErrorAction SilentlyContinue
-          npm install --no-audit --no-fund --prefer-offline
-          if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
+          $env:CI = "true"
+          $env:npm_config_yes = "true"
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
         env:
           CI: true
           npm_config_build_from_source: false
-          npm_config_loglevel: error
 
       - name: Cache node-llama-cpp local builds
         id: cache-nlc

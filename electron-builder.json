@@ -79,12 +79,7 @@
     "identity": null,
     "entitlements": "build/entitlements.mac.plist",
     "entitlementsInherit": "build/entitlements.mac.plist",
-    "x64ArchFiles": [
-      "node_modules/node-llama-cpp/llama/localBuilds/mac-x64*/**/*",
-      "node_modules/node-llama-cpp/llama/localBuilds/darwin-x64*/**/*",
-      "node_modules/node-llama-cpp/bins/darwin-x64*/**/*",
-      "node_modules/@node-llama-cpp/darwin-x64*/**/*"
-    ],
+    "x64ArchFiles": "node_modules/{node-llama-cpp/llama/localBuilds/{mac-x64,darwin-x64}*,node-llama-cpp/bins/darwin-x64*,@node-llama-cpp/darwin-x64*}/**/*",
     "extendInfo": {
       "NSDocumentsFolderUsageDescription": "IPTO-DMT needs access to your Documents folder to process and analyze files you select.",
       "NSDownloadsFolderUsageDescription": "IPTO-DMT needs access to your Downloads folder to process and analyze files you select.",
