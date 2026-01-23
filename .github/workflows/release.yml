@@ -77,13 +77,6 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Add Windows SDK
-        shell: pwsh
-        run: |
-          Write-Host "Installing Windows SDK..."
-          choco install windows-sdk-10-version-2004-all -y
-          if ($LASTEXITCODE -ne 0) { Write-Warning "Windows SDK installation failed, but continuing..." }
-
       - name: Install dependencies
         shell: pwsh
         timeout-minutes: 10
@@ -168,7 +161,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: macos-13
+          - os: macos-15-intel
             arch: x64
           - os: macos-14
             arch: arm64
