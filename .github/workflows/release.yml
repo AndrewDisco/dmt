@@ -261,7 +261,7 @@ jobs:
 
   build-linux:
     needs: detect-environment
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-latest
     strategy:
       matrix:
         include:
@@ -289,6 +289,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            cmake \
+            build-essential \
             libnss3-dev \
             libatk-bridge2.0-dev \
             libgtk-3-dev \

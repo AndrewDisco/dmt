@@ -28,6 +28,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential
+
       - name: Build node-llama-cpp TypeScript
         run: |
           cd node-llama-cpp
@@ -185,7 +190,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libnss3-dev libatk-bridge2.0-dev libgtk-3-dev libgbm1 libxkbcommon0
+          sudo apt-get install -y cmake build-essential libnss3-dev libatk-bridge2.0-dev libgtk-3-dev libgbm1 libxkbcommon0
 
       - name: Prepare build configuration (Windows)
         if: matrix.os == 'windows-latest'
