@@ -222,7 +222,7 @@ jobs:
           retention-days: 5
 
   build-linux:
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-latest
     strategy:
       matrix:
         arch: [x64, arm64]
@@ -243,6 +243,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            cmake \
+            build-essential \
             libnss3-dev \
             libatk-bridge2.0-dev \
             libgtk-3-dev \
