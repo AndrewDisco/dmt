@@ -27,7 +27,6 @@
     "build:mac-arm64": "npm run config:prod && npm run prebuild && npx electron-builder --mac --arm64",
     "build:linux-x64": "npm run config:prod && npm run prebuild && npx electron-builder --linux --x64",
     "build:linux-arm64": "npm run config:prod && npm run prebuild && npx electron-builder --linux --arm64",
-    "build:linux-armv7l": "npm run config:prod && npm run prebuild && npx electron-builder --linux --armv7l",
     "build:dev:win": "npm run config:dev && npm run prebuild && npx electron-builder --win",
     "build:dev:mac": "npm run config:dev && npm run prebuild && npx electron-builder --mac",
     "build:dev:linux": "npm run config:dev && npm run prebuild && npx electron-builder --linux",
