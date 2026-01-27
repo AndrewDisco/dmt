@@ -91,6 +91,7 @@
   },
   "dmg": {
     "title": "${productName} ${version}",
+    "format": "UDZO",
     "contents": [
       {
         "x": 130,
