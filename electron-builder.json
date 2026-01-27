@@ -129,6 +129,7 @@
     ],
     "icon": "src/main/assets/icon.png",
     "category": "Utility",
+    "maintainer": "IPTO AI DMT Team: Dipankar Sarkar & Abhishek Krishna <dev@ipto.ai>",
     "desktop": {
       "Name": "IPTO.AI Data Management Tool",
       "Comment": "Process local files using local LLMs and VLMs",
