@@ -54,7 +54,10 @@
     "vlm",
     "file-processing"
   ],
-  "author": "DMT Team",
+  "author": {
+    "name": "IPTO AI Team: Dipankar Sarkar, Abhishek Krishna",
+    "email": "dev@ipto.ai"
+  },
   "license": "MIT",
   "build": {
     "extends": "./electron-builder.json"
