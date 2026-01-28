@@ -152,6 +152,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Generate valid macOS build assets
+        run: |
+          mkdir -p build
+          echo "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR42mP8z8AARAwP8OgfAQMDABqfAw99f9rEAAAAAElFTkSuQmCC" | base64 --decode > build/background.png
+          cp /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericApplicationIcon.icns build/icon.icns
+
       - name: Build node-llama-cpp TypeScript
         run: |
           cd node-llama-cpp
