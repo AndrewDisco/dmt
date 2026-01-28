@@ -314,12 +314,19 @@ jobs:
         run: npm run build:css
 
       - name: Clean electron-builder cache 
-        run: rm -rf ~/.cache/electron-builder/fpm ~/.cache/electron-builder/app-builder || true
+        run: |
+          # Remove the corrupted fpm and app-builder tool caches
+          rm -rf ~/.cache/electron-builder/fpm
+          rm -rf ~/.cache/electron-builder/app-builder
+          mkdir -p ~/.cache/electron-builder
         
       - name: Build Linux ${{ matrix.arch }}
-        run: npx electron-builder --linux --${{ matrix.arch }}
+        # We add 'AppImage' explicitly to ensure the core target builds first
+        run: npx electron-builder --linux AppImage deb --${{ matrix.arch }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # This is the critical flag to bypass the 7-zip / fpm execution error
+          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: true
 
       - name: Verify no models in build
         run: |
