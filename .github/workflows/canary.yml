@@ -146,25 +146,21 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Python setuptools
-        run: pip install setuptools
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install Python build dependencies
+        run: |
+          pip install setuptools biplist
 
       - name: Generate valid macOS build assets
         run: |
-          # Use the absolute path provided by GitHub Actions
-          mkdir -p "${{ github.workspace }}/build"
-          
-          # Create a tiny valid PNG
-          echo "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR42mP8z8AARAwP8OgfAQMDABqfAw99f9rEAAAAAElFTkSuQmCC" | base64 --decode > "${{ github.workspace }}/build/background.png"
-          
-          # Copy system icon
-          cp /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericApplicationIcon.icns "${{ github.workspace }}/build/icon.icns"
-          
-          # Verify the files actually exist before moving to the next step
-          ls -R "${{ github.workspace }}/build"
+          mkdir -p build
+          # Using relative paths is safer for electron-builder context
+          echo "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR42mP8z8AARAwP8OgfAQMDABqfAw99f9rEAAAAAElFTkSuQmCC" | base64 --decode > build/background.png
+          cp /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericApplicationIcon.icns build/icon.icns
           
       - name: Build node-llama-cpp TypeScript
         run: |
