@@ -154,10 +154,18 @@ jobs:
 
       - name: Generate valid macOS build assets
         run: |
-          mkdir -p build
-          echo "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR42mP8z8AARAwP8OgfAQMDABqfAw99f9rEAAAAAElFTkSuQmCC" | base64 --decode > build/background.png
-          cp /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericApplicationIcon.icns build/icon.icns
-
+          # Use the absolute path provided by GitHub Actions
+          mkdir -p "${{ github.workspace }}/build"
+          
+          # Create a tiny valid PNG
+          echo "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR42mP8z8AARAwP8OgfAQMDABqfAw99f9rEAAAAAElFTkSuQmCC" | base64 --decode > "${{ github.workspace }}/build/background.png"
+          
+          # Copy system icon
+          cp /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericApplicationIcon.icns "${{ github.workspace }}/build/icon.icns"
+          
+          # Verify the files actually exist before moving to the next step
+          ls -R "${{ github.workspace }}/build"
+          
       - name: Build node-llama-cpp TypeScript
         run: |
           cd node-llama-cpp
@@ -249,6 +257,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            ruby-full \
+            ruby-dev \
             cmake \
             build-essential \
             libnss3-dev \
@@ -313,21 +323,24 @@ jobs:
       - name: Build CSS
         run: npm run build:css
 
-      - name: Clean electron-builder cache 
+      - name: Install FPM and clean cache
         run: |
-          # Remove the corrupted fpm and app-builder tool caches
+          # Install FPM globally on the runner to bypass the 7-zip/internal extraction error
+          sudo gem install --no-document fpm
+          # Clear the specific tool caches that cause the 'No more files' error
           rm -rf ~/.cache/electron-builder/fpm
           rm -rf ~/.cache/electron-builder/app-builder
           mkdir -p ~/.cache/electron-builder
-        
+
       - name: Build Linux ${{ matrix.arch }}
-        # We add 'AppImage' explicitly to ensure the core target builds first
-        run: npx electron-builder --linux AppImage deb --${{ matrix.arch }}
+        run: npx electron-builder --linux --${{ matrix.arch }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # This is the critical flag to bypass the 7-zip / fpm execution error
+          # CRITICAL: Forces electron-builder to use the gem-installed fpm
+          USE_SYSTEM_FPM: true
+          # Bypasses internal check failures during environment setup
           ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: true
-
+          
       - name: Verify no models in build
         run: |
           if find dist -name "*.gguf" | grep -q .; then
