@@ -90,11 +90,12 @@
       "NSRemovableVolumesUsageDescription": "IPTO-DMT needs access to external drives to process and analyze files you select."
     }
   },
-  "dmg": {
+ "dmg": {
     "backgroundColor": "#ffffff",
     "icon": "build/icon.icns",
     "title": "${productName} ${version}",
     "format": "UDZO",
+    "writeUpdate": false,
     "contents": [
       {
         "x": 130,
