@@ -285,10 +285,10 @@ jobs:
 
       - name: Install dependencies
         run: |
-          npm ci
-          # Re-verify dev deps are linked correctly for the CSS script
+          npm install --include=dev
+          # Force link the specific modules your script is complaining about
           npm install postcss autoprefixer tailwindcss --no-save
-
+          
       - name: Build node-llama-cpp TypeScript
         run: |
           cd node-llama-cpp
