@@ -91,7 +91,7 @@
     }
   },
   "dmg": {
-    "backgroundColor": "#ffffff"
+    "backgroundColor": "#ffffff",
     "icon": "build/icon.icns",
     "title": "${productName} ${version}",
     "format": "UDZO",
