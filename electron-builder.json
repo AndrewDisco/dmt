@@ -65,6 +65,7 @@
     "artifactName": "${productName}-${version}-portable-${arch}.${ext}"
   },
   "mac": {
+    "icon": "build/icon.icns",
     "category": "public.app-category.utilities",
     "target": [
       {
@@ -90,6 +91,8 @@
     }
   },
   "dmg": {
+    "background": "build/background.png",
+    "icon": "build/icon.icns",
     "title": "${productName} ${version}",
     "format": "UDZO",
     "contents": [
