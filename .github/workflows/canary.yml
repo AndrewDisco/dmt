@@ -120,14 +120,10 @@ jobs:
           retention-days: 5
 
   build-macos:
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-14
     strategy:
       matrix:
-        include:
-          - os: macos-15-intel
-            arch: x64
-          - os: macos-14
-            arch: arm64
+        arch: [arm64]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
