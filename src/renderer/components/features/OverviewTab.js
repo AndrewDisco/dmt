@@ -13,6 +13,14 @@
  */
 const OverviewTab = {
   name: 'OverviewTab',
+  components: {
+    'file-explorer': window.FileExplorer,
+    'base-button': window.BaseButton,
+    'base-modal': window.BaseModal,
+    'base-card': window.BaseCard,
+    'badge': window.Badge,
+    'confirm-dialog': window.ConfirmDialog
+  },
   props: {
     filesProcessed: { type: Number, default: 0 },
     totalProcessedSize: { type: Number, default: 0 },
