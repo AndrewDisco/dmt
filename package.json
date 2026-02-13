@@ -5,7 +5,7 @@
   "main": "src/main/main.js",
   "scripts": {
     "start": "npx electron .",
-    "dev": "RECREATE_DB=1 NODE_ENV=development npx electron .",
+    "dev": "RECREATE_DB=1 NODE_ENV=development npx electron . --no-sandbox",
     "config:dev": "node scripts/prepare-build-config.js development",
     "config:staging": "node scripts/prepare-build-config.js staging",
     "config:prod": "node scripts/prepare-build-config.js production",
@@ -29,7 +29,6 @@
     "build:mac-arm64": "npm run config:prod && npm run prebuild && npx electron-builder --mac --arm64",
     "build:linux-x64": "npm run config:prod && npm run prebuild && npx electron-builder --linux --x64",
     "build:linux-arm64": "npm run config:prod && npm run prebuild && npx electron-builder --linux --arm64",
-    "build:linux-armv7l": "npm run config:prod && npm run prebuild && npx electron-builder --linux --armv7l",
     "build:dev:win": "npm run config:dev && npm run prebuild && npx electron-builder --win",
     "build:dev:mac": "npm run config:dev && npm run prebuild && npx electron-builder --mac",
     "build:dev:linux": "npm run config:dev && npm run prebuild && npx electron-builder --linux",
@@ -63,8 +62,13 @@
     "file-processing"
   ],
   "author": {
+<<<<<<< HEAD
     "name": "IPTO.AI",
     "email": "support@ipto.ai"
+=======
+    "name": "IPTO AI Team: Dipankar Sarkar, Abhishek Krishna",
+    "email": "dev@ipto.ai"
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
   },
   "license": "MIT",
   "build": {
@@ -75,7 +79,11 @@
     "autoprefixer": "^10.4.21",
     "electron": "^31.0.0",
     "electron-builder": "^24.0.0",
+<<<<<<< HEAD
     "jest": "^30.2.0",
+=======
+    "electron-rebuild": "^3.2.9",
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
     "jsdom": "^27.0.0",
     "postcss": "^8.5.6",
     "rimraf": "^5.0.0",
@@ -83,13 +91,18 @@
   },
   "dependencies": {
     "axios": "^1.7.0",
+    "better-sqlite3": "^12.5.0",
     "chokidar": "^4.0.3",
+    "drizzle-orm": "^0.45.1",
     "electron-squirrel-startup": "^1.0.1",
     "electron-updater": "^6.1.8",
     "mammoth": "^1.10.0",
+<<<<<<< HEAD
     "node-llama-cpp": "github:neul-labs/node-llama-cpp",
+=======
+    "node-llama-cpp": "file:./node-llama-cpp",
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
     "pdf-parse": "^1.1.1",
-    "sqlite3": "^5.0.0",
     "vue": "^3.0.0",
     "vue-router": "^4.0.0"
   }

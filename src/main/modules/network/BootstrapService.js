@@ -16,21 +16,38 @@ const semverCompare = (a, b) => {
 
 // Fetch bootstrap info from API (enhanced with real API call)
 async function fetchBootstrapInfo(currentVersion) {
+  const startTime = Date.now();
+  console.log(`[BootstrapService] Starting update check (current version: ${currentVersion}, platform: ${process.platform}, arch: ${process.arch})`);
+
   try {
     const apiClient = getApiClient();
+    const endpoint = '/api/v1/updates/check';
+    const params = {
+      current_version: currentVersion,
+      platform: process.platform,
+      arch: process.arch
+    };
 
-    console.log(`Checking for updates (current version: ${currentVersion})`);
+    console.log(`[BootstrapService] Calling API: ${endpoint} with params:`, JSON.stringify(params));
 
     // Call real API endpoint
-    const response = await apiClient.get('/api/v1/updates/check', {
-      params: {
-        current_version: currentVersion,
-        platform: process.platform,
-        arch: process.arch
-      }
-    });
+    const response = await apiClient.get(endpoint, { params });
+    const elapsed = Date.now() - startTime;
 
     if (response.success) {
+      const updateAvailable = response.update_available;
+      console.log(`[BootstrapService] API response received in ${elapsed}ms - success: true, latestVersion: ${response.latest_version}, updateAvailable: ${updateAvailable}`);
+
+      if (updateAvailable) {
+        console.log(`[BootstrapService] Update available: ${currentVersion} -> ${response.latest_version}`);
+        console.log(`[BootstrapService] Download URL: ${response.download_url}`);
+      } else {
+        console.log(`[BootstrapService] Application is up to date`);
+      }
+
+      const modelTypes = Object.keys(response.models || {});
+      console.log(`[BootstrapService] Models info received: ${modelTypes.length > 0 ? modelTypes.join(', ') : 'none'}`);
+
       return {
         ok: true,
         currentVersion: response.current_version,
@@ -44,6 +61,7 @@ async function fetchBootstrapInfo(currentVersion) {
     }
 
     // If API call failed but didn't throw, return current version info
+    console.log(`[BootstrapService] API returned non-success response in ${elapsed}ms, using current version`);
     return {
       ok: true,
       currentVersion,
@@ -53,7 +71,9 @@ async function fetchBootstrapInfo(currentVersion) {
       modelChecksums: {}
     };
   } catch (error) {
-    console.error('Error fetching bootstrap info:', error);
+    const elapsed = Date.now() - startTime;
+    console.error(`[BootstrapService] Error fetching bootstrap info after ${elapsed}ms:`, error.message);
+    console.log(`[BootstrapService] Falling back to offline mode with dummy models`);
 
     // Return offline fallback - don't block app startup
     return {

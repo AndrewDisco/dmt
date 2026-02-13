@@ -1,0 +1,3 @@
+[submodule "node-llama-cpp"]
+	path = node-llama-cpp
+	url = https://github.com/neul-labs/node-llama-cpp.git

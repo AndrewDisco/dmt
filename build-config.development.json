@@ -1,12 +1,16 @@
 {
   "api": {
-    "baseUrl": "http://localhost:8000",
+    "baseUrl": "https://localhost:8000",
     "timeout": 30000
   },
   "app": {
     "name": "IPTO.AI (Dev)",
     "environment": "development",
     "logLevel": "debug"
+  },
+  "build": {
+    "type": "development",
+    "id": null
   },
   "features": {
     "telemetry": false,

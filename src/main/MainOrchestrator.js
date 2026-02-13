@@ -3,7 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const DatabaseManager = require('./modules/database/DatabaseManager');
+const { requireDatabase, closeDatabase } = require('./database');
+const { files, processingQueue: dqProcessingQueue } = require('./database/schema');
 const FileWatcher = require('./modules/filewatch/FileWatcher');
 const ProcessingQueue = require('./modules/queue/ProcessingQueue');
 const BackgroundWorker = require('./modules/worker/BackgroundWorker');
@@ -12,11 +13,12 @@ const LLMProcessor = require('./modules/llm/LLMProcessor');
 const VLMProcessor = require('./modules/vlm/VLMProcessor');
 const ScoringModule = require('./modules/scoring/ScoringModule');
 const { scanDirectory } = require('./fileProcessor');
+const { eq, and, sql } = require('drizzle-orm');
+const { getTelemetryService } = require('./modules/telemetry/TelemetryService');
 
 class MainOrchestrator extends EventEmitter {
   constructor({ powerMonitor = null } = {}) {
     super();
-    this.databaseManager = null;
     this.db = null;
     this.fileWatcher = null;
     this.processingQueue = null;
@@ -25,7 +27,12 @@ class MainOrchestrator extends EventEmitter {
     this.llmProcessor = null;
     this.vlmProcessor = null;
     this.scoringModule = null;
+    this.telemetryService = null;
     this.powerMonitor = powerMonitor;
+    this.modelStatus = {
+      llm: 'idle',
+      vlm: 'idle'
+    };
     this.settings = {
       respectIdle: true,
       maxConcurrent: 2,
@@ -37,23 +44,31 @@ class MainOrchestrator extends EventEmitter {
   }
 
   async initialize({ folders = [], llamaInstance = null, vlmInstance = null } = {}) {
-    this.databaseManager = new DatabaseManager();
-    this.db = this.databaseManager.initialize();
+    this.db = requireDatabase();
     this.fileWatcher = new FileWatcher();
     this.processingQueue = new ProcessingQueue(this.db);
     this.fileParser = new FileParser();
     this.scoringModule = new ScoringModule();
 
+    // Initialize telemetry service for file scan tracking
+    try {
+      this.telemetryService = getTelemetryService();
+      this._setupTelemetryListeners();
+    } catch (err) {
+      console.error('Failed to initialize telemetry service:', err);
+    }
+
     if (llamaInstance) {
       this.setLlamaInstance(llamaInstance);
     }
     if (vlmInstance) {
-      this.setVlmInstance(vlmInstance);
+      this.setVlmInstance({ vlmInstance });
+    } else {
+      this.setVlmInstance({ llamaInstance: llamaInstance || null });
     }
 
     if (!this.backgroundWorker) {
       this.backgroundWorker = new BackgroundWorker({
-        databaseManager: this.databaseManager,
         db: this.db,
         queue: this.processingQueue,
         fileParser: this.fileParser,
@@ -61,6 +76,7 @@ class MainOrchestrator extends EventEmitter {
         vlmProcessor: this.vlmProcessor,
         eventBus: this,
         powerMonitor: this.powerMonitor,
+        modelStatus: this.modelStatus,
         respectIdle: this.settings.respectIdle,
         concurrency: this.settings.maxConcurrent
       });
@@ -77,6 +93,61 @@ class MainOrchestrator extends EventEmitter {
     }
 
     this.startSystemMonitoring();
+  }
+
+  /**
+   * Setup listeners to forward file processing events to telemetry service
+   */
+  _setupTelemetryListeners() {
+    if (!this.telemetryService) {
+      return;
+    }
+
+    // Listen for file-result events (emitted after file is processed)
+    this.on('file-result', (data) => {
+      try {
+        // Forward to telemetry service
+        this.telemetryService.onFileProcessed({
+          file_hash: data.fileHash || data.hash,
+          file_name: data.fileName || path.basename(data.filePath || ''),
+          file_size: data.fileSize || data.size,
+          media_type: data.mediaType || data.fileType,
+          file_extension: data.extension || (data.filePath ? path.extname(data.filePath) : null),
+          mime_type: data.mimeType,
+          width: data.width,
+          height: data.height,
+          duration: data.duration,
+          quality_score: data.qualityScore,
+          quality_tier: data.qualityTier,
+          estimated_value: data.estimatedValue,
+          content_category: data.contentCategory || data.category
+        });
+      } catch (err) {
+        console.error('Error forwarding to telemetry:', err);
+      }
+    });
+
+    // Also listen for file-processed events if different
+    this.on('file-processed', (data) => {
+      // Only process if it has the required data and wasn't already handled by file-result
+      if (data.fileHash && !data._telemetrySent) {
+        try {
+          this.telemetryService.onFileProcessed({
+            file_hash: data.fileHash,
+            file_name: data.fileName || path.basename(data.filePath || ''),
+            file_size: data.fileSize,
+            media_type: data.mediaType || data.fileType,
+            file_extension: data.extension || (data.filePath ? path.extname(data.filePath) : null),
+            quality_score: data.qualityScore,
+            quality_tier: data.qualityTier,
+            estimated_value: data.estimatedValue,
+            content_category: data.contentCategory
+          });
+        } catch (err) {
+          console.error('Error forwarding to telemetry:', err);
+        }
+      }
+    });
   }
 
   async syncFolders() {
@@ -114,11 +185,18 @@ class MainOrchestrator extends EventEmitter {
       if (stats.isDirectory()) {
         return;
       }
-      let record = await this.databaseManager.getFileRecordByPath(this.db, filePath);
+      let record = await this.db.query.files.findFirst({
+        where: eq(files.filepath, filePath)
+      });
 
       if (!record) {
-        await this.databaseManager.addFileToDatabase(this.db, filePath);
-        record = await this.databaseManager.getFileRecordByPath(this.db, filePath);
+        await this.db.insert(files).values({
+          filepath: filePath,
+          lastSeenAt: new Date()
+        });
+        record = await this.db.query.files.findFirst({
+          where: eq(files.filepath, filePath)
+        });
         if (emit) {
           this.emit('file-added', { filePath, action: 'added' });
         }
@@ -126,12 +204,15 @@ class MainOrchestrator extends EventEmitter {
         this.emit('file-modified', { filePath, action: reason === 'initial-sync' ? 'discovered' : 'modified' });
       }
 
-      const lastSeenAt = new Date().toISOString();
-      await this.databaseManager.markFileSeen(this.db, filePath, lastSeenAt);
+      await this.db.update(files)
+        .set({ lastSeenAt: new Date() })
+        .where(eq(files.filepath, filePath));
 
       const needsProcessing = this.shouldQueueForProcessing(record, stats);
       if (needsProcessing) {
-        await this.databaseManager.updateFileProcessingStatus(this.db, filePath, 'pending');
+        await this.db.update(files)
+          .set({ processingStatus: 'pending' })
+          .where(eq(files.filepath, filePath));
         await this.processingQueue.addToQueue(record.id, {
           reason,
           queuedAt: new Date().toISOString()
@@ -165,7 +246,7 @@ class MainOrchestrator extends EventEmitter {
       return true;
     }
 
-    if (!record.sha3_hash) {
+    if (!record.file_hash) {
       return true;
     }
 
@@ -228,7 +309,9 @@ class MainOrchestrator extends EventEmitter {
 
   async handleFileRemoval(filePath) {
     this.emit('file-removed', { filePath, action: 'removed' });
-    await this.databaseManager.updateFileProcessingStatus(this.db, filePath, 'removed');
+    await this.db.update(files)
+      .set({ processingStatus: 'removed' })
+      .where(eq(files.filepath, filePath));
   }
 
   async setLlamaInstance(llamaInstance) {
@@ -238,10 +321,24 @@ class MainOrchestrator extends EventEmitter {
     }
   }
 
-  async setVlmInstance(vlmInstance) {
-    this.vlmProcessor = new VLMProcessor(vlmInstance);
+  async setVlmInstance(options = {}) {
+    const normalized = (options && typeof options === 'object' && (options.llamaInstance || options.vlmInstance))
+      ? options
+      : { vlmInstance: options };
+    const onStatus = normalized.onStatus || ((status) => this.emit('vlm-status', status));
+    this.vlmProcessor = new VLMProcessor({ ...normalized, onStatus });
     if (this.backgroundWorker) {
       this.backgroundWorker.vlmProcessor = this.vlmProcessor;
+    }
+  }
+
+  setModelStatus(type, state) {
+    if (!type) {
+      return;
+    }
+    this.modelStatus[type] = state;
+    if (this.backgroundWorker) {
+      this.backgroundWorker.setModelStatus(this.modelStatus);
     }
   }
 
@@ -275,11 +372,16 @@ class MainOrchestrator extends EventEmitter {
   }
 
   async getPendingItems(limit = null) {
-    return this.databaseManager.getPendingFiles(this.db, limit);
+    if (!this.processingQueue) {
+      return [];
+    }
+    return this.processingQueue.getPendingFiles(limit);
   }
 
   async getFileMetadata(filePath) {
-    const record = await this.databaseManager.getFileRecordByPath(this.db, filePath);
+    const record = await this.db.query.files.findFirst({
+      where: eq(files.filepath, filePath)
+    });
     const stats = await this.safeStat(filePath);
 
     if (!record && !stats) {
@@ -289,27 +391,33 @@ class MainOrchestrator extends EventEmitter {
     const meta = {
       path: filePath,
       name: path.basename(filePath),
-      size: stats ? stats.size : record?.file_size || 0,
-      created: stats ? stats.birthtime : record?.created_at,
-      modified: stats ? stats.mtime : record?.source_modified_at,
-      processingStatus: record?.processing_status || 'pending',
-      qualityScore: record?.quality_score || null,
-      fileType: record?.file_type || null,
+      size: stats ? stats.size : record?.fileSize || 0,
+      created: stats ? stats.birthtime : record?.createdAt,
+      modified: stats ? stats.mtime : record?.sourceModifiedAt,
+      processingStatus: record?.processingStatus || 'pending',
+      qualityScore: record?.qualityScore || null,
+      fileType: record?.fileType || null,
       annotations: record?.annotation || null,
-      sha3: record?.sha3_hash || null,
-      lastProcessed: record?.processed_at || record?.updated_at || null
+      fileHash: record?.fileHash || null,
+      lastProcessed: record?.processedAt || record?.updatedAt || null
     };
 
     return meta;
   }
 
   async setAnnotation(filePath, annotation) {
-    await this.databaseManager.setFileAnnotation(this.db, filePath, annotation);
+    await this.db.update(files)
+      .set({ annotation, updatedAt: new Date() })
+      .where(eq(files.filepath, filePath));
     this.emit('annotation-updated', { filePath, annotation });
   }
 
   async getAnnotation(filePath) {
-    return this.databaseManager.getFileAnnotation(this.db, filePath);
+    const record = await this.db.query.files.findFirst({
+      where: eq(files.filepath, filePath),
+      columns: ['annotation']
+    });
+    return record?.annotation || null;
   }
 
   async removeFolder(folderPath) {
@@ -322,9 +430,17 @@ class MainOrchestrator extends EventEmitter {
     for (const folder of Array.from(this.watchedFolders.keys())) {
       await this.stopWatchingFolder(folder);
     }
-    if (this.databaseManager) {
-      this.databaseManager.close();
+
+    // Flush any pending telemetry data before shutdown
+    if (this.telemetryService) {
+      try {
+        await this.telemetryService.forceFlush();
+      } catch (err) {
+        console.error('Error flushing telemetry on dispose:', err);
+      }
     }
+
+    closeDatabase();
   }
 
   async safeStat(filePath) {

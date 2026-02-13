@@ -21,12 +21,54 @@ class LLMProcessor {
    */
   async processFile(fileData) {
     try {
+<<<<<<< HEAD
       console.log(`Processing file with Enhanced LLM: ${fileData.filepath}`);
 
       // Use the enhanced processor for real LLM analysis
       const result = await this.enhancedProcessor.processFile(fileData);
 
       // Return enhanced results with backward compatibility
+=======
+      console.log(`Processing file with LLM: ${fileData.filepath}`);
+      
+      const content = fileData.content || '';
+      if (!content) {
+        return {
+          qualityScore: 0.5,
+          summary: 'Summary not available',
+          metadata: {
+            method: 'missing-content'
+          }
+        };
+      }
+      
+      // Process content based on size
+      let qualityScore = 0.5;
+      let summary = '';
+      let metadata = {};
+      
+      if (content.length <= this.maxChunkSize) {
+        // Small file - process directly
+        qualityScore = await this.analyzeTextQuality(content);
+        summary = await this.generateSummary(content);
+        metadata = {
+          method: 'direct',
+          textLength: content.length
+        };
+      } else {
+        // Large file - chunk and process recursively
+        qualityScore = await this.processLargeText(content);
+        summary = await this.generateSummary(content.substring(0, 1000));
+        metadata = {
+          method: 'chunked',
+          textLength: content.length,
+          chunkCount: Math.ceil(content.length / this.maxChunkSize)
+        };
+      }
+      
+      console.log(`Completed LLM processing for file: ${fileData.filepath} with score: ${qualityScore}`);
+      
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
       return {
         qualityScore: result.qualityScore,
         valueScore: result.valueScore || result.qualityScore,

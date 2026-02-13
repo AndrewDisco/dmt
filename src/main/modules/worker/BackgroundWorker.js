@@ -1,17 +1,12 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { files, processingErrors } = require('../../database/schema');
+const { eq } = require('drizzle-orm');
 
 function createHashStream(filePath) {
   return new Promise((resolve, reject) => {
-    let hash;
-    try {
-      hash = crypto.createHash('sha3-256');
-    } catch (err) {
-      // Fallback for environments without sha3 support
-      hash = crypto.createHash('sha256');
-    }
-
+    const hash = crypto.createHash('sha256');
     const stream = fs.createReadStream(filePath);
     stream.on('data', (chunk) => hash.update(chunk));
     stream.on('end', () => resolve(hash.digest('hex')));
@@ -21,7 +16,6 @@ function createHashStream(filePath) {
 
 class BackgroundWorker {
   constructor({
-    databaseManager,
     db,
     queue,
     fileParser,
@@ -29,11 +23,11 @@ class BackgroundWorker {
     vlmProcessor = null,
     eventBus = null,
     powerMonitor = null,
+    modelStatus = null,
     respectIdle = false,
     concurrency = 2,
     intervalMs = 5000
   }) {
-    this.dbManager = databaseManager;
     this.db = db;
     this.queue = queue;
     this.fileParser = fileParser;
@@ -41,11 +35,19 @@ class BackgroundWorker {
     this.vlmProcessor = vlmProcessor;
     this.eventBus = eventBus;
     this.powerMonitor = powerMonitor;
+    this.modelStatus = {
+      llm: 'idle',
+      vlm: 'idle',
+      ...(modelStatus && typeof modelStatus === 'object' ? modelStatus : {})
+    };
     this.respectIdle = respectIdle;
     this.concurrency = Math.max(1, Number(concurrency) || 1);
     this.intervalMs = intervalMs;
     this.timer = null;
     this.running = false;
+    this.lastIdleState = null;
+    this.lastIdleLogAt = 0;
+    this.lastIdleErrorAt = 0;
   }
 
   start() {
@@ -84,6 +86,12 @@ class BackgroundWorker {
     }
   }
 
+  setModelStatus(status = {}) {
+    if (status && typeof status === 'object') {
+      this.modelStatus = { ...this.modelStatus, ...status };
+    }
+  }
+
   async tick() {
     if (this.running) {
       return;
@@ -94,11 +102,21 @@ class BackgroundWorker {
         const state = this.powerMonitor.getSystemIdleState(60);
         const isIdle = state === 'idle' || state === 'locked';
         if (!isIdle) {
-          console.log('Skipping background processing - system not idle');
+          const now = Date.now();
+          if (this.lastIdleState !== false || now - this.lastIdleLogAt > 60000) {
+            console.log('Skipping background processing - system not idle');
+            this.lastIdleLogAt = now;
+          }
+          this.lastIdleState = false;
           return;
         }
+        this.lastIdleState = true;
       } catch (err) {
-        console.warn('Unable to determine idle state:', err.message);
+        const now = Date.now();
+        if (now - this.lastIdleErrorAt > 60000) {
+          console.warn('Unable to determine idle state:', err.message);
+          this.lastIdleErrorAt = now;
+        }
       }
     }
 
@@ -146,7 +164,11 @@ class BackgroundWorker {
 
   async handleProcessingError(queueItem, error) {
     try {
-      await this.dbManager.logFileProcessingError(this.db, queueItem.filepath, error.message || String(error));
+      await this.db.insert(processingErrors).values({
+        filePath: queueItem.filepath,
+        errorMessage: error.message || String(error),
+        createdAt: new Date()
+      });
     } catch (logErr) {
       console.error('Failed to log processing error:', logErr);
     }
@@ -196,12 +218,33 @@ class BackgroundWorker {
     let pageCount = null;
     let processingMethod = 'checksum';
     let qualityScore = queueItem.file_quality_score || null;
+    let parsedContent = null;
+
+    if (['text', 'pdf', 'document'].includes(fileType)) {
+      const llmLoading = this.modelStatus.llm === 'loading';
+      if (llmLoading && !this.llmProcessor) {
+        const err = new Error('LLM is still loading');
+        err.code = 'MODEL_NOT_READY';
+        err.model = 'llm';
+        throw err;
+      }
+    } else if (fileType === 'image') {
+      const vlmLoading = this.modelStatus.vlm === 'loading';
+      const vlmReady = !!(this.vlmProcessor && typeof this.vlmProcessor.isReady === 'function' && this.vlmProcessor.isReady());
+      if (vlmLoading && !vlmReady) {
+        const err = new Error('VLM is still loading');
+        err.code = 'MODEL_NOT_READY';
+        err.model = 'vlm';
+        throw err;
+      }
+    }
 
     if (['text', 'pdf', 'document'].includes(fileType) && this.fileParser) {
       try {
         const parsed = await this.fileParser.parseFile(filePath);
         if (parsed && typeof parsed.content === 'string') {
           summary = parsed.content.substring(0, 200);
+          parsedContent = parsed.content;
           textLength = parsed.content.length;
           chunkCount = Math.max(1, Math.ceil(parsed.content.length / 2000));
         }
@@ -219,6 +262,33 @@ class BackgroundWorker {
       processingMethod = 'checksum+image-intake';
       if (qualityScore === null) {
         qualityScore = 0.5;
+      }
+    }
+
+    if (parsedContent && this.llmProcessor) {
+      try {
+        const llmResult = await this.llmProcessor.processFile({
+          filepath: filePath,
+          content: parsedContent
+        });
+        if (llmResult) {
+          qualityScore = llmResult.qualityScore ?? qualityScore;
+          summary = llmResult.summary ?? summary;
+          processingMethod = 'llm';
+        }
+      } catch (err) {
+        console.warn(`LLM processing failed for ${path.basename(filePath)}:`, err.message || err);
+      }
+    } else if (fileType === 'image' && this.vlmProcessor) {
+      try {
+        const vlmResult = await this.vlmProcessor.processFile({ filepath: filePath });
+        if (vlmResult) {
+          qualityScore = vlmResult.qualityScore ?? qualityScore;
+          summary = vlmResult.summary ?? summary;
+          processingMethod = 'vlm';
+        }
+      } catch (err) {
+        console.warn(`VLM processing failed for ${path.basename(filePath)}:`, err.message || err);
       }
     }
 
@@ -241,7 +311,48 @@ class BackgroundWorker {
       lastSeenAt: processedAt
     };
 
-    await this.dbManager.saveFileProcessingRecord(this.db, filePath, recordData);
+    // Upsert: update if exists, insert if not
+    const existing = await this.db.query.files.findFirst({
+      where: eq(files.filepath, filePath)
+    });
+
+    if (existing) {
+      await this.db.update(files)
+        .set({
+          fileHash: recordData.hash,
+          fileSize: recordData.size,
+          processingStatus: 'completed',
+          qualityScore: recordData.qualityScore,
+          summary: recordData.summary,
+          fileType: recordData.fileType,
+          processingMethod: recordData.processingMethod,
+          textLength: recordData.textLength,
+          chunkCount: recordData.chunkCount,
+          pageCount: recordData.pageCount,
+          sourceModifiedAt: recordData.sourceModifiedAt,
+          processedAt: recordData.processedAt,
+          lastSeenAt: recordData.lastSeenAt,
+          updatedAt: new Date()
+        })
+        .where(eq(files.id, existing.id));
+    } else {
+      await this.db.insert(files).values({
+        filepath: filePath,
+        fileHash: recordData.hash,
+        fileSize: recordData.size,
+        processingStatus: 'completed',
+        qualityScore: recordData.qualityScore,
+        summary: recordData.summary,
+        fileType: recordData.fileType,
+        processingMethod: recordData.processingMethod,
+        textLength: recordData.textLength,
+        chunkCount: recordData.chunkCount,
+        pageCount: recordData.pageCount,
+        sourceModifiedAt: recordData.sourceModifiedAt,
+        processedAt: recordData.processedAt,
+        lastSeenAt: recordData.lastSeenAt
+      });
+    }
 
     return {
       qualityScore,

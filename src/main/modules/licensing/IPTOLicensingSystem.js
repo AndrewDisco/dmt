@@ -14,7 +14,7 @@ class IPTOLicensingSystem extends EventEmitter {
       defaultLicenseVersion: '1.0',
       keySize: 2048,
       signatureAlgorithm: 'RSA-SHA256',
-      hashAlgorithm: 'sha3-256',
+      hashAlgorithm: 'sha256',
       ...config
     };
 
@@ -367,7 +367,8 @@ class IPTOLicensingSystem extends EventEmitter {
 
     try {
       const apiClient = getApiClient();
-      const response = await apiClient.post(`/api/v1/licenses/${licenseId}/verify`, {
+      const response = await apiClient.post('/api/v1/licenses/verify', {
+        license_key: licenseId,
         file_hash: fileHash
       });
 

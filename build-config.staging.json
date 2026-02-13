@@ -1,12 +1,16 @@
 {
   "api": {
-    "baseUrl": "https://staging-api.ipto.ai",
+    "baseUrl": "https://dev-api.ipto.ai",
     "timeout": 30000
   },
   "app": {
     "name": "IPTO.AI (Staging)",
     "environment": "staging",
     "logLevel": "info"
+  },
+  "build": {
+    "type": "staging",
+    "id": null
   },
   "features": {
     "telemetry": true,

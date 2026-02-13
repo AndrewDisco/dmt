@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Configuration System
 
 IPTO-DMT uses a flexible, multi-layered configuration system that allows for environment-specific builds while maintaining offline functionality and graceful fallbacks.
@@ -88,18 +89,70 @@ This file stores user-specific settings and is created/updated at runtime:
 ## Available Configuration Options
 
 ### API Configuration
+=======
+# Configuration
+
+IPTO-DMT uses a layered configuration system with environment-specific builds.
+
+## Quick Start
+
+```bash
+# Development (localhost API)
+npm run dev
+
+# Production build (default)
+npm run build
+
+# Staging build
+npm run build:staging
+```
+
+## Build Environments
+
+| Environment | API URL | Tag Pattern |
+|-------------|---------|-------------|
+| development | `https://localhost:8000` | `v1.0.0-dev.1` |
+| staging | `https://dev-api.ipto.ai` | `v1.0.0-staging.1` |
+| production | `https://api.ipto.ai` | `v1.0.0` |
+
+## Configuration Priority
+
+Values are loaded in order (highest priority first):
+
+1. **Environment Variables** - Override everything
+2. **Build Configuration** - `build-config.json` (generated at build time)
+3. **Runtime Configuration** - `config.json` (user settings)
+4. **Default Values**
+
+## Configuration Files
+
+| File | Purpose |
+|------|---------|
+| `build-config.{env}.json` | Environment-specific settings (API URLs, features) |
+| `build-config.json` | Generated at build time from environment config |
+| `config.json` | Runtime user settings (folders, preferences) |
+
+## Key Configuration Options
+
+### API Settings
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
 
 ```json
 {
   "api": {
     "baseUrl": "https://api.ipto.ai",
+<<<<<<< HEAD
     "timeout": 30000,
     "retryAttempts": 3,
     "retryDelay": 1000
+=======
+    "timeout": 30000
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
   }
 }
 ```
 
+<<<<<<< HEAD
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | baseUrl | string | https://api.ipto.ai | API server URL |
@@ -125,6 +178,8 @@ This file stores user-specific settings and is created/updated at runtime:
 | environment | string | production | Environment (development/staging/production) |
 | logLevel | string | info | Log level (debug/info/warn/error) |
 
+=======
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
 ### Feature Flags
 
 ```json
@@ -132,13 +187,17 @@ This file stores user-specific settings and is created/updated at runtime:
   "features": {
     "telemetry": true,
     "autoUpdate": true,
+<<<<<<< HEAD
     "webrtcSharing": true,
     "cloudSync": true,
+=======
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
     "offlineMode": true
   }
 }
 ```
 
+<<<<<<< HEAD
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
 | telemetry | boolean | true | Enable anonymous telemetry |
@@ -163,18 +222,26 @@ This file stores user-specific settings and is created/updated at runtime:
 Configure Stripe price IDs for each subscription tier and billing cycle.
 
 ### Processing Configuration
+=======
+### Processing Settings
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
 
 ```json
 {
   "processing": {
     "maxConcurrent": 2,
+<<<<<<< HEAD
     "respectIdle": true,
     "chunkSize": 65536,
     "defaultPaused": false
+=======
+    "respectIdle": true
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
   }
 }
 ```
 
+<<<<<<< HEAD
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | maxConcurrent | number | 2 | Max concurrent file processing |
@@ -264,11 +331,24 @@ Features requiring authentication:
 
 ### Access Configuration
 
+=======
+## Common Environment Variables
+
+| Variable | Description |
+|----------|-------------|
+| `API_BASE_URL` | Override API server URL |
+| `ENABLE_TELEMETRY` | Enable/disable telemetry (`true`/`false`) |
+| `APP_LOG_LEVEL` | Log level (`debug`, `info`, `warn`, `error`) |
+
+## Using Configuration in Code
+
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
 ```javascript
 const { getAppConfig } = require('./modules/config/AppConfig');
 
 const appConfig = getAppConfig();
 
+<<<<<<< HEAD
 // Get specific value
 const apiUrl = appConfig.get('api.baseUrl');
 
@@ -454,3 +534,25 @@ If you're updating from an older version without the configuration system:
 3. Update Stripe price IDs in build configurations
 4. Rebuild application with new build scripts
 5. Test all features to ensure configuration is correct
+=======
+// Get values
+appConfig.getApiBaseUrl();           // API URL
+appConfig.getBuildType();            // 'development' | 'staging' | 'production'
+appConfig.isFeatureEnabled('telemetry');  // Check feature flag
+
+// Print summary
+appConfig.printSummary();
+```
+
+## Local Development
+
+Create a `.env` file (copy from `.env.example`) to override settings locally:
+
+```env
+API_BASE_URL=http://localhost:8000
+ENABLE_TELEMETRY=false
+APP_LOG_LEVEL=debug
+```
+
+The `.env` file is gitignored and won't affect builds.
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e

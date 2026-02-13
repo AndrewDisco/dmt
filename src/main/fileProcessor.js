@@ -97,9 +97,62 @@ function scanDirectory(dirPath, options = {}) {
   return files;
 }
 
+<<<<<<< HEAD
 /**
  * Get file type category based on extension
  */
+=======
+// Function to determine if a file is a supported type
+function isSupportedFileType(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  
+  // Define supported file types
+  const documentExtensions = [
+    '.txt', '.md', '.csv', '.json', '.xml', '.html', '.htm', '.css', '.js', '.ts', 
+    '.py', '.java', '.c', '.cpp', '.h', '.hpp', '.cs', '.php', '.rb', '.go', '.rs',
+    '.swift', '.kt', '.scala', '.pl', '.sh', '.bat', '.ps1', '.sql', '.yaml', '.yml',
+    '.tex', '.rtf', '.doc', '.docx', '.pdf', '.odt', '.ott', '.ods', '.ots', '.odp', '.otp'
+  ];
+  
+  const imageExtensions = [
+    '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.tif', '.svg', '.webp', 
+    '.ico', '.psd', '.ai', '.eps', '.raw', '.cr2', '.nef', '.orf', '.sr2'
+  ];
+  
+  return documentExtensions.includes(ext) || imageExtensions.includes(ext);
+}
+
+// Function to generate SHA-256 hash of a file
+function generateFileHash(filePath) {
+  try {
+    const fileBuffer = fs.readFileSync(filePath);
+    const hashSum = crypto.createHash('sha256');
+    hashSum.update(fileBuffer);
+    return hashSum.digest('hex');
+  } catch (error) {
+    console.error(`Error generating hash for ${filePath}:`, error.message);
+    return null;
+  }
+}
+
+// Function to get file metadata
+function getFileMetadata(filePath) {
+  try {
+    const stats = fs.statSync(filePath);
+    return {
+      size: stats.size,
+      created: stats.birthtime,
+      modified: stats.mtime,
+      accessed: stats.atime
+    };
+  } catch (error) {
+    console.error(`Error getting metadata for ${filePath}:`, error.message);
+    return null;
+  }
+}
+
+// Function to determine file type
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
 function getFileType(filePath) {
   const ext = path.extname(filePath).toLowerCase();
 
@@ -149,8 +202,13 @@ function getFileType(filePath) {
 
 module.exports = {
   scanDirectory,
+<<<<<<< HEAD
   shouldProcessFile,
   shouldScanDirectory,
+=======
+  generateFileHash,
+  getFileMetadata,
+>>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
   getFileType,
   SUPPORTED_EXTENSIONS,
   IGNORED_DIRS
