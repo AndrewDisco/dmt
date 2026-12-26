@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assess, offer, matches } from "../src/profile.js";
+import {
+  assess,
+  offer,
+  matches,
+  termsLimit,
+  termsCount,
+} from "../src/profile.js";
 import { readFile } from "node:fs/promises";
 
 test("the quickstart sample matches the documented score", async () => {
@@ -68,4 +74,47 @@ test("media and messages can be verified without pretending to be tables", async
     assert.equal(p.score, null);
     assert(matches(offer({ ...terms, ...p }), p));
   }
+});
+
+test("terms count shares the offer limit and announces only near it", () => {
+  const listing = (n) =>
+    offer({
+      ...terms,
+      hash: "a".repeat(64),
+      bytes: 10,
+      count: null,
+      columns: null,
+      score: null,
+      terms: "x".repeat(n),
+    });
+  assert.equal(termsLimit, 800);
+  assert.equal(termsCount("x".repeat(799)).remaining, 1);
+  assert.equal(
+    termsCount("x".repeat(799)).announce,
+    "10 characters or fewer left.",
+  );
+  assert.equal(termsCount("x".repeat(800)).remaining, 0);
+  assert.equal(
+    termsCount("x".repeat(800)).announce,
+    "Character limit reached.",
+  );
+  assert.equal(termsCount("x".repeat(801)).remaining, -1);
+  assert.equal(termsCount("x".repeat(801)).label, "1 character over the limit");
+  assert.doesNotThrow(() => listing(799));
+  assert.doesNotThrow(() => listing(800));
+  assert.throws(() => listing(801), /Invalid DMT offer/);
+  // Emoji count as two UTF-16 units, like the textarea maxlength.
+  const pasted = "x".repeat(796) + "📦🔒";
+  assert.equal(termsCount(pasted).remaining, 0);
+  assert.equal(termsCount(pasted + "x").remaining, -1);
+  // Far from the limit nothing is announced, and the announcement stays
+  // stable within a step instead of reading out each character.
+  assert.equal(termsCount("x".repeat(100)).announce, "");
+  assert.equal(
+    termsCount("x".repeat(760)).announce,
+    termsCount("x".repeat(770)).announce,
+  );
+  // A new offer starts with empty terms.
+  assert.equal(termsCount("").label, "800 characters left of 800");
+  assert.equal(termsCount(undefined).remaining, 800);
 });
