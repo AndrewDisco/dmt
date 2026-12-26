@@ -32,6 +32,7 @@ import {
 } from "@lucide/vue";
 import Mobile from "./Mobile.vue";
 import Waves from "./Waves.vue";
+import FileName from "./FileName.vue";
 import { assess, offer, matches, metrics, licenses, kind } from "./profile";
 import mark from "../mark.svg";
 
@@ -305,7 +306,7 @@ function remove(item) {
               <Waves />
               <div class="summary">
                 <small><ChartNoAxesCombined /> Assessment</small>
-                <h2>{{ current.name }}</h2>
+                <h2><FileName :name="current.name" focusable /></h2>
                 <p>
                   <template v-if="current.scores"
                     >{{ fmt(current.count) }} rows <i />
@@ -402,9 +403,10 @@ function remove(item) {
               @click="selected = f.hash"
             >
               <strong
-                ><component :is="fileIcon(f)" :class="{ sheet: f.scores }" />{{
-                  f.name
-                }}</strong
+                ><component
+                  :is="fileIcon(f)"
+                  :class="{ sheet: f.scores }" /><FileName
+                  :name="f.name" /></strong
               ><span>{{ f.scores ? "CSV" : kind(f.name) }}</span
               ><span>{{ size(f.bytes) }}</span>
               <span
