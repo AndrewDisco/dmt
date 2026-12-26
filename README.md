@@ -1,9 +1,9 @@
 <div align="center">
   <img src="mark.svg" width="88" alt="">
   <h1>dmt</h1>
+  <p><strong>The desktop workspace for the <a href="https://www.ipto.ai">IPTO data network</a>.</strong></p>
+  <p>Collect data from your devices, check its quality and decide what to license.</p>
   <p>Powered by <strong>IPTO</strong> · <a href="LICENSE">MIT licensed</a></p>
-  <p><strong>Collect on your phone. Assess on your desktop. License directly.</strong></p>
-  <p>A local-first workspace for people who want to understand and trade their own data.</p>
   <p>
     <a href="#first-run">First run</a> ·
     <a href="#dmt-mobile">Phone companion</a> ·
@@ -18,9 +18,11 @@
 
 ![dmt library showing completeness, duplicate rows and uneven records for a coastal temperature dataset](docs/images/library.png)
 
-**Your desktop is the primary device.** Import a recording, a collection of photos or a table. dmt fingerprints each file, shows what it can measure locally and lets you prepare an offer without attaching the original. A buyer can check the delivered file against that offer with their own copy of dmt.
+**IPTO is a data network** connecting people and organizations that have data with people, applications and AI agents that need permission to use it. dmt is where contributors prepare their data before deciding whether to share it.
 
-No marketplace account, central catalog or model server is required. This alpha supports direct exchange. Discovery, payment, escrow and delivery are arranged independently.
+For example, a coastal research team can send field notes from a phone, check a table of readings for gaps and offer a research license for that table. A buyer can compare the delivered file with the fingerprint in the offer. The field notes stay on the team's devices.
+
+**Your desktop is the primary device.** This alpha works locally without an account. Importing a file or saving an offer does not publish it to the network. Share an offer directly and arrange payment and delivery independently. For network publishing or metered access through an API or MCP, see the [IPTO documentation](https://docs.ipto.ai).
 
 ## First run
 
