@@ -22,7 +22,8 @@
     "copyright": "Copyright (c) 2026 IPTO and dmt contributors",
     "license": "MIT",
     "licenseFile": "../LICENSE",
-    "windows": { "wix": { "version": "2.0.0.1" } },
+    "macOS": { "minimumSystemVersion": "12.0" },
+    "windows": { "wix": { "version": "2.0.0.2" } },
     "resources": {
       "../LICENSE": "licenses/dmt.txt",
       "../node_modules/@fontsource-variable/inter/LICENSE": "licenses/Inter-OFL.txt"

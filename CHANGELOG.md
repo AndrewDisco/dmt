@@ -1,5 +1,10 @@
 # dmt changelog
 
+## 2.0.0-alpha.2 · 2026-12-26
+
+- Set the minimum macOS deployment target to 12.0 for the desktop app and its embedded native dependencies. The first alpha used a target that lacked filesystem APIs needed by Mullama.
+- Link the public desktop and mobile projects from the IPTO data network documentation.
+
 ## 2.0.0-alpha.1 · 2026-12-26
 
 First Tauri preview, powered by IPTO. This release is for testing with non-sensitive data.

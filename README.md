@@ -107,7 +107,7 @@ The [Desktop builds workflow](.github/workflows/release.yml) runs on manual disp
 | Platform | Architecture | Packages |
 | --- | --- | --- |
 | Windows | x64 | NSIS `.exe`, `.msi` |
-| macOS | Apple Silicon and Intel | `.dmg` |
+| macOS 12+ | Apple Silicon and Intel | `.dmg` |
 | Linux | x64 | `.deb`, `.AppImage` |
 
 Manual builds produce workflow artifacts. After all jobs succeed, a version tag attaches packages and `SHA256SUMS` to the matching release or creates a draft if none exists. Review the artifacts and test installation on each target before publishing a stable version. The workflow does not provision signing identities or Apple notarization.
