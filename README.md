@@ -77,6 +77,10 @@ The separate [dmt-mobile repository](https://github.com/ipto-ai/dmt-mobile) owns
 
 Offers are unsigned. Confirm the seller's identity, rights and the original fingerprint through a trusted channel. Agree on payment, delivery and enforceable license terms independently. Removing a listing locally cannot revoke a copy you already shared.
 
+## Roadmap: personal data sales
+
+The [mobile seller journey](https://github.com/ipto-ai/dmt-mobile/blob/main/PERSONAL-DATA.md) and [desktop responsibilities](docs/personal-data.md) describe a proposed way to sell a reviewed summary, such as weekly spending totals, while keeping source receipts private. Planned work covers consent, redaction, buyer requests, pricing, sandbox payments, receipts and withdrawal. The current alpha supports direct offers and local verification only.
+
 ## Development
 
 Install [Node.js](https://nodejs.org/) 22.12+ or 24 LTS, Git, current stable [Rust](https://rustup.rs/), [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/), CMake and LLVM/libclang. Windows builds need MSVC C++ Build Tools, a Windows SDK and WebView2. Ensure `git`, `cargo`, `cmake`, `node` and `npm` are on `PATH`. If automatic discovery fails, point `LIBCLANG_PATH` at the directory containing libclang.

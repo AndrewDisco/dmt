@@ -1,5 +1,7 @@
 # Contributor roadmap
 
+**New:** [Personal data sales](personal-data.md) defines the desktop safeguards and 18 work packages behind the [mobile seller journey](https://github.com/ipto-ai/dmt-mobile/blob/main/PERSONAL-DATA.md).
+
 Comment on the matching GitHub issue before starting. Pick a small slice, include a test or reproducible check, and use synthetic data. **Starter** tasks are suitable for a first pull request. **Core** tasks deserve a short design note before implementation.
 
 | Track | Level | Task | Why | Acceptance check | Start here |
