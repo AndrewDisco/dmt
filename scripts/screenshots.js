@@ -86,6 +86,24 @@ try {
   await page.getByRole("button", { name: "Create offer" }).waitFor();
   await page.mouse.move(0, 0);
   await shot("library");
+  // Clearing a search from the empty result restores every entry and focus.
+  const rows = page.locator(".list button.grid");
+  const names = () => rows.locator("strong").allInnerTexts();
+  const order = await names();
+  const chosen = await page.locator(".list .chosen strong").innerText();
+  const search = page.getByLabel("Search datasets");
+  await search.fill("absent diary entry");
+  await page.getByText("No matching datasets.").waitFor();
+  await search.blur();
+  await click("Clear search");
+  assert.equal(await search.inputValue(), "");
+  assert(await search.evaluate((e) => e === document.activeElement));
+  assert.deepEqual(await names(), order);
+  assert.equal(await page.locator(".list .chosen strong").innerText(), chosen);
+  await click("Offers");
+  await click("Library");
+  assert.deepEqual(await names(), order);
+  assert.equal(await page.locator(".list .chosen strong").innerText(), chosen);
   await input.setInputFiles({
     name: "Voice note.m4a",
     mimeType: "audio/mp4",
