@@ -69,3 +69,21 @@ test("media and messages can be verified without pretending to be tables", async
     assert(matches(offer({ ...terms, ...p }), p));
   }
 });
+test("quoted CRLF line breaks stay inside one CSV record", async () => {
+  const note = '"Coffee with ""Sam""\r\nand a bagel"';
+  const diary = new File(
+    [
+      `date,amount,note\r\n2026-01-03,4.50,${note}\r\n` +
+        `2026-01-04,4.50,${note}\r\n2026-01-05,,Bus fare\r\n`,
+    ],
+    "spending.csv",
+  );
+  const p = await assess(diary);
+  assert.deepEqual(
+    [p.count, p.columns, p.duplicates, p.irregular, p.missing],
+    [3, 3, 0, 0, 1],
+  );
+  assert.deepEqual(p.scores, [88.9, 100, 100]);
+  assert.equal(p.score, 96);
+  assert.equal(JSON.stringify(p).includes("Sam"), false);
+});
