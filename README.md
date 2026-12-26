@@ -108,7 +108,7 @@ The [Desktop builds workflow](.github/workflows/release.yml) runs on manual disp
 | macOS | Apple Silicon and Intel | `.dmg` |
 | Linux | x64 | `.deb`, `.AppImage` |
 
-Manual builds produce workflow artifacts. A version tag also creates a GitHub draft release with packages and `SHA256SUMS` after all jobs succeed. Review the artifacts and test installation on each target before publishing. The workflow does not provision signing identities or Apple notarization.
+Manual builds produce workflow artifacts. After all jobs succeed, a version tag attaches packages and `SHA256SUMS` to the matching release or creates a draft if none exists. Review the artifacts and test installation on each target before publishing a stable version. The workflow does not provision signing identities or Apple notarization.
 
 ## Storage and migration
 
