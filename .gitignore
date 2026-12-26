@@ -1,31 +1,8 @@
-/node_modules
-/test/js
-/test/browsertest/js
-/test/fixtures/temp-*
-/test/temp
-/test/ChangesAndRemovals
-/test/**/dev-defaults.webpack.lock
-/benchmark/js
-/benchmark/fixtures
-/examples/**/dist
-/assembly/**/*.wat
-/assembly/**/*.wasm
-/coverage
-/.nyc_output
-/.jest-cache
-.DS_Store
+node_modules/
+dist/
+target/
+src-tauri/gen/
+*.gguf
+.env*
 *.log
-.idea
-.vscode
-.cache
-.eslintcache
-.cspellcache
-/data/
-/dist/
-
-# Environment files
-.env
-.env.local
-
-# Build configuration (generated during build)
-# Keep build-config.*.json but ignore build-config.json (generated)
+.DS_Store

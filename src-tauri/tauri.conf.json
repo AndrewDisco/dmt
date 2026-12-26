@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "dmt",
+  "identifier": "ai.ipto.dmt.desktop",
+  "build": {
+    "beforeDevCommand": "npm run web",
+    "beforeBuildCommand": "npm run build:web",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      { "title": "dmt", "width": 1240, "height": 820, "minWidth": 940, "minHeight": 700 }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "publisher": "IPTO",
+    "copyright": "Copyright (c) 2026 IPTO and dmt contributors",
+    "license": "MIT",
+    "licenseFile": "../LICENSE",
+    "windows": { "wix": { "version": "2.0.0.1" } },
+    "resources": {
+      "../LICENSE": "licenses/dmt.txt",
+      "../node_modules/@fontsource-variable/inter/LICENSE": "licenses/Inter-OFL.txt"
+    },
+    "icon": ["icons/icon.ico", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.icns"]
+  }
+}

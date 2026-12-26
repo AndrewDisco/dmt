@@ -1,0 +1,25 @@
+name: Bug report
+description: Report a reproducible problem with dmt.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Keep private data, QR codes and session URLs out of reports. Report sensitive issues privately.
+  - type: input
+    id: version
+    attributes:
+      label: App version and operating system
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce using synthetic data
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual results
+    validations:
+      required: true

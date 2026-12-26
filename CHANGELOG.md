@@ -1,0 +1,21 @@
+# dmt changelog
+
+## 2.0.0-alpha.1 · 2026-12-26
+
+First Tauri preview, powered by IPTO. This release is for testing with non-sensitive data.
+
+### Added
+
+- Import files up to 64 MiB and compare SHA-256 fingerprints locally.
+- Inspect photo dimensions, recording duration, text counts and CSV structure where supported.
+- Run an optional review of profile statistics through embedded Mullama with a local GGUF model.
+- Receive files and messages from [dmt-mobile](https://github.com/ipto-ai/dmt-mobile) during a five-minute desktop session. Approve each save locally.
+- Export unsigned JSON offers and verify a delivered file against the original offer.
+
+### Migration
+
+The Tauri workspace replaces the Electron client. Back up your files and old app data first. There is no automatic import of SQLite records, folder watches, accounts or models. Reimport files individually or in batches.
+
+### Known limitations
+
+LAN transfers use plaintext HTTP. Use Tailscale for encrypted transport. Offers do not authenticate sellers, settle payments or transfer rights automatically. Packages are unsigned. See [security guidance](SECURITY.md).

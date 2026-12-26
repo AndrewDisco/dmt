@@ -1,109 +1,30 @@
 {
   "name": "dmt",
-  "version": "1.0.0",
-  "description": "Data Management Tool - Process local files using local LLMs and VLMs",
-  "main": "src/main/main.js",
-  "scripts": {
-    "start": "npx electron .",
-    "dev": "RECREATE_DB=1 NODE_ENV=development npx electron . --no-sandbox",
-    "config:dev": "node scripts/prepare-build-config.js development",
-    "config:staging": "node scripts/prepare-build-config.js staging",
-    "config:prod": "node scripts/prepare-build-config.js production",
-    "prebuild": "npm run build:css",
-    "build": "npm run config:prod && npx electron-builder",
-    "build:dev": "npm run config:dev && npx electron-builder",
-    "build:staging": "npm run config:staging && npx electron-builder",
-    "build:css": "node scripts/build-css.js",
-    "dev:css": "node scripts/build-css.js --watch",
-    "test": "jest",
-    "test:watch": "jest --watch",
-    "test:coverage": "jest --coverage",
-    "build:win": "npm run config:prod && npm run prebuild && npx electron-builder --win",
-    "build:mac": "npm run config:prod && npm run prebuild && npx electron-builder --mac",
-    "build:linux": "npm run config:prod && npm run prebuild && npx electron-builder --linux",
-    "build:all": "npm run config:prod && npm run prebuild && npx electron-builder --win --mac --linux",
-    "build:win-x64": "npm run config:prod && npm run prebuild && npx electron-builder --win --x64",
-    "build:win-x32": "npm run config:prod && npm run prebuild && npx electron-builder --win --ia32",
-    "build:win-arm64": "npm run config:prod && npm run prebuild && npx electron-builder --win --arm64",
-    "build:mac-x64": "npm run config:prod && npm run prebuild && npx electron-builder --mac --x64",
-    "build:mac-arm64": "npm run config:prod && npm run prebuild && npx electron-builder --mac --arm64",
-    "build:linux-x64": "npm run config:prod && npm run prebuild && npx electron-builder --linux --x64",
-    "build:linux-arm64": "npm run config:prod && npm run prebuild && npx electron-builder --linux --arm64",
-    "build:dev:win": "npm run config:dev && npm run prebuild && npx electron-builder --win",
-    "build:dev:mac": "npm run config:dev && npm run prebuild && npx electron-builder --mac",
-    "build:dev:linux": "npm run config:dev && npm run prebuild && npx electron-builder --linux",
-    "build:staging:win": "npm run config:staging && npm run prebuild && npx electron-builder --win",
-    "build:staging:mac": "npm run config:staging && npm run prebuild && npx electron-builder --mac",
-    "build:staging:linux": "npm run config:staging && npm run prebuild && npx electron-builder --linux",
-    "dist": "npm run build:all",
-    "dist:win": "npm run build:win",
-    "dist:mac": "npm run build:mac",
-    "dist:linux": "npm run build:linux",
-    "pack": "npm run prebuild && npx electron-builder --dir",
-    "pack:win": "npm run prebuild && npx electron-builder --dir --win",
-    "pack:mac": "npm run prebuild && npx electron-builder --dir --mac",
-    "pack:linux": "npm run prebuild && npx electron-builder --dir --linux",
-    "build-script": "node scripts/build.js",
-    "build:quick": "npm run prebuild && npx electron-builder --dir",
-    "build:clean": "rimraf dist && npm run build",
-    "build:debug": "DEBUG=electron-builder npm run build",
-    "cross-build": "node scripts/build-cross.js",
-    "cross-build:all": "node scripts/build-cross.js --platform all",
-    "cross-build:linux": "node scripts/build-cross.js --platform linux",
-    "cross-build:win": "node scripts/build-cross.js --platform win",
-    "cross-build:mac": "node scripts/build-cross.js --platform mac",
-    "postinstall": "node scripts/build.js --help"
-  },
-  "keywords": [
-    "electron",
-    "vue",
-    "llm",
-    "vlm",
-    "file-processing"
-  ],
-  "author": {
-<<<<<<< HEAD
-    "name": "IPTO.AI",
-    "email": "support@ipto.ai"
-=======
-    "name": "IPTO AI Team: Dipankar Sarkar, Abhishek Krishna",
-    "email": "dev@ipto.ai"
->>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
-  },
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "type": "module",
   "license": "MIT",
-  "build": {
-    "extends": "./electron-builder.json"
-  },
-  "devDependencies": {
-    "@types/jest": "^30.0.0",
-    "autoprefixer": "^10.4.21",
-    "electron": "^31.0.0",
-    "electron-builder": "^24.0.0",
-<<<<<<< HEAD
-    "jest": "^30.2.0",
-=======
-    "electron-rebuild": "^3.2.9",
->>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
-    "jsdom": "^27.0.0",
-    "postcss": "^8.5.6",
-    "rimraf": "^5.0.0",
-    "tailwindcss": "^3.4.13"
+  "scripts": {
+    "dev": "tauri dev",
+    "web": "vite --port 1420 --strictPort",
+    "build:web": "vite build",
+    "build": "tauri build",
+    "test": "node --test tests/*.test.js",
+    "screenshots": "node scripts/screenshots.js"
   },
   "dependencies": {
-    "axios": "^1.7.0",
-    "better-sqlite3": "^12.5.0",
-    "chokidar": "^4.0.3",
-    "drizzle-orm": "^0.45.1",
-    "electron-squirrel-startup": "^1.0.1",
-    "electron-updater": "^6.1.8",
-    "mammoth": "^1.10.0",
-<<<<<<< HEAD
-    "node-llama-cpp": "github:neul-labs/node-llama-cpp",
-=======
-    "node-llama-cpp": "file:./node-llama-cpp",
->>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
-    "pdf-parse": "^1.1.1",
-    "vue": "^3.0.0",
-    "vue-router": "^4.0.0"
+    "@fontsource-variable/inter": "^6.0.0",
+    "@lucide/vue": "^1.96.0",
+    "@tauri-apps/api": "^2",
+    "papaparse": "^5.5.3",
+    "qrcode.vue": "^3.6.0",
+    "vue": "^3.5"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@vitejs/plugin-vue": "^6",
+    "playwright-core": "^1.58",
+    "prettier": "^3",
+    "vite": "^8"
   }
 }

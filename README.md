@@ -1,305 +1,123 @@
-<<<<<<< HEAD
-# IPTO-DMT (Data Management Tool)
+<div align="center">
+  <img src="mark.svg" width="88" alt="">
+  <h1>dmt</h1>
+  <p>Powered by <strong>IPTO</strong> · <a href="LICENSE">MIT licensed</a></p>
+  <p><strong>Collect on your phone. Assess on your desktop. License directly.</strong></p>
+  <p>A local-first workspace for people who want to understand and trade their own data.</p>
+  <p>
+    <a href="#first-run">First run</a> ·
+    <a href="#dmt-mobile">Phone companion</a> ·
+    <a href="#direct-sales">Direct sales</a> ·
+    <a href="#development">Development</a> ·
+    <a href="CHANGELOG.md">Changelog</a> ·
+    <a href="https://github.com/ipto-ai/dmt/releases">Releases</a> ·
+    <a href="CONTRIBUTING.md">Contribute</a>
+  </p>
+  <p><code>Alpha</code> &nbsp; <code>Tauri 2</code> &nbsp; <code>Rust + Vue</code> &nbsp; <code>Embedded Mullama</code> &nbsp; <a href="LICENSE">MIT</a></p>
+</div>
 
-A privacy-first Electron.js desktop application that processes local files using locally running LLMs and VLMs to generate quality scores, metadata, and digital licenses.
+![dmt library showing completeness, duplicate rows and uneven records for a coastal temperature dataset](docs/images/library.png)
 
-## Features
+**Your desktop is the primary device.** Import a recording, a collection of photos or a table. dmt fingerprints each file, shows what it can measure locally and lets you prepare an offer without attaching the original. A buyer can check the delivered file against that offer with their own copy of dmt.
 
-- **Local AI Processing**: All file analysis happens locally using LLMs (node-llama-cpp) and VLMs
-- **File Quality Scoring**: Advanced text quality metrics including readability, coherence, and perplexity
-- **Value Rating System**: Multi-dimensional file value assessment (content, rarity, commercial, educational, technical)
-- **IPTO Digital Licensing**: Automated license generation with cryptographic signatures
-- **Background Processing**: Idle-aware processing that runs when your system is not in use
-- **P2P File Transfer**: WebRTC-based secure file sharing
-- **Cross-Platform**: Windows, macOS, and Linux support with system tray integration
+No marketplace account, central catalog or model server is required. This alpha supports direct exchange. Discovery, payment, escrow and delivery are arranged independently.
 
-## Quick Start
+## First run
 
-### Prerequisites
+1. [Build from source](#development), then choose **Import files**. Try the included [sample CSV](examples/observations.csv).
+2. Select a file to inspect its size, available measurements and SHA-256 fingerprint. Byte-identical imports share one library entry.
+3. For an optional second opinion, choose **Mullama review** and select a trusted local GGUF text model. dmt loads it in-process and asks for two checks based on the profile. The prompt excludes filenames, hashes and raw content. Generated advice can be wrong and never changes the score.
+4. Review consent, ownership, location metadata and private information. Choose **Create offer** only for material you can license.
 
-- **Node.js** 18.x or later
-- **npm** 8.x or later
-- **Python** 3.8+ (required for node-llama-cpp compilation)
-- **Build tools**: gcc, g++, make (Linux/macOS) or Visual Studio Build Tools (Windows)
-=======
-# IPTO.AI Data Management Tool
+| Input | Local assessment |
+| --- | --- |
+| UTF-8 CSV | Missing cells, exact duplicate rows, inconsistent widths and a reproducible structural score |
+| Photos and video | Dimensions where supported by the system webview; duration for playable video |
+| Audio | Duration where supported |
+| Text and messages | Line and character counts for `.txt` and `.md` files up to 8 MiB |
+| Every accepted file | Byte size and SHA-256, including files whose media metadata cannot be read |
 
-**Organize, analyze, and understand your files using local AI - all without sending your data to the cloud.**
+Files are limited to **64 MiB each**. Table scoring applies to comma-separated UTF-8 `.csv` files up to 8 MiB, 100,000 records, 256 columns and one million cells. Use at least two distinct, nonempty headers. Larger CSVs within the file limit receive a fingerprint only.
 
-IPTO-DMT is a desktop application that helps you manage your files by automatically analyzing them with AI running entirely on your computer. Your files never leave your machine.
+<details>
+<summary>What does a CSV score mean?</summary>
 
-## What It Does
+The score is the rounded arithmetic mean of three percentages: filled cells within the header width, distinct parsed records, and rows matching the header width. Empty lines are skipped. Whitespace-only cells count as missing. Extra cells affect width consistency. The sample has one duplicate and one missing cell: 11/12 cells filled, 3/4 rows distinct and 4/4 rows of consistent width, for **89/100**.
 
-- **Automatically analyzes your files** - Add folders and let the app process your documents, images, and files in the background
-- **Generates quality scores** - Understand the value and quality of your content with AI-powered analysis
-- **Works offline** - All AI processing happens locally using efficient language models
-- **Runs in the background** - Processing happens when your computer is idle, so it never interrupts your work
-- **Cross-platform** - Available for Windows, macOS, and Linux
+The score says nothing about accuracy, representativeness, ownership or market value. A complete table can still contain incorrect data.
+</details>
 
-## Quick Start
+## dmt-mobile
 
-### Download
+<img align="right" src="docs/images/mobile.png" width="218" alt="Phone companion with file chooser and message form">
 
-Download the latest release for your platform from the [Releases](https://github.com/ipto-ai/ipto-dmt/releases) page:
+Use a phone as an additional data source. The companion runs in the phone browser and accepts photos, videos, voice notes, documents, exported chats and pasted messages. You choose each item explicitly.
 
-- **Windows**: `.exe` installer or portable version
-- **macOS**: `.dmg` installer
-- **Linux**: `.AppImage`, `.deb`, or `.rpm`
+1. Connect both devices to the same trusted LAN or Tailscale network.
+2. On the desktop, choose **Mobile → Find network addresses**. Select the desktop's IPv4 address. Leave **Upload only** selected unless you also want to show an offer.
+3. Choose **Start session** and scan the QR code. Send one file or message. Keep the original until you confirm the save.
+4. On the desktop, **Approve & save** opens a native save dialog. **Reject** discards the pending item. Return to the phone form to send another.
+5. Choose **Stop session** to return to the library. Sessions expire after five minutes. A pending item is held in memory and discarded when the session ends.
 
-### First Run
+**Prefer the Tailscale address for encrypted transport.** LAN HTTP is plaintext. Anyone who can reach the listener and has the link can send a file and read the selected offer. Keep the QR code private. Never forward the port.
 
-1. Launch the application
-2. The app will download the required AI models (~10MB) on first run
-3. Add folders you want to analyze
-4. The app processes files in the background when your computer is idle
+The separate [dmt-mobile repository](https://github.com/ipto-ai/dmt-mobile) owns the phone interface. A reviewed [template snapshot](src-tauri/mobile.html) ships with dmt, so there is no second service to install.
 
-## Features
+<br clear="right">
 
-### Privacy First
-All file processing happens locally on your computer. Your files are never uploaded anywhere.
+## Direct sales
 
-### Smart Background Processing
-The app detects when your computer is idle and processes files during those times, ensuring it never impacts your work.
+![An offer for a research license with a dollar price, seller contact, terms and fingerprint](docs/images/offers.png)
 
-### File Analysis
-- **Documents**: Analyzes text content for quality, readability, and value
-- **Images**: Uses vision AI to understand and categorize images
-- **Metadata**: Generates SHA-3 hashes and detailed file metadata
+**Seller:** Set your USD price, usage scope, contact and delivery terms. Check the title: it defaults to the filename without the extension. Export the offer as JSON and share it directly. The offer includes these public fields, file size, fingerprint and applicable table statistics. File contents, local paths and model advice stay out of the export.
 
-### System Tray
-Runs quietly in your system tray with easy access to controls and status.
+**Buyer:** Open **Verify delivery**, select the JSON and choose the received file. dmt recomputes the fingerprint and compares the recorded statistics. A one-byte edit changes the fingerprint. Renaming a file alone does not.
 
-## For Developers
-
-### Prerequisites
-
-- Node.js 18+
-- npm or yarn
-- Python 3.8+ (for native modules)
->>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
-
-### Development Setup
-
-```bash
-# Clone the repository
-<<<<<<< HEAD
-git clone <repository-url>
-=======
-git clone https://github.com/ipto-ai/ipto-dmt.git
->>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
-cd ipto-dmt
-
-# Install dependencies
-npm install
-
-<<<<<<< HEAD
-# Build CSS
-npm run build:css
-
-=======
->>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
-# Run in development mode
-npm run dev
-```
-
-### Building
-<<<<<<< HEAD
-
-```bash
-# Build for current platform
-npm run build
-
-# Build for specific platforms
-npm run build:win     # Windows (x64, ia32, arm64)
-npm run build:mac     # macOS (x64, arm64, universal)
-npm run build:linux   # Linux (x64, arm64, armv7l)
-
-# Build all platforms
-npm run build:all
-```
-
-## Project Structure
-=======
->>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
-
-```bash
-# Build for your current platform
-npm run build
-
-# Build for specific platforms
-npm run build:win     # Windows (x64, ia32, arm64)
-npm run build:mac     # macOS (x64, arm64)
-npm run build:linux   # Linux (x64, arm64, armv7l)
-
-# Environment-specific builds
-npm run build:dev       # Development (localhost API)
-npm run build:staging   # Staging API
-npm run build            # Production API (default)
-```
-<<<<<<< HEAD
-ipto-dmt/
-├── src/
-│   ├── main/                    # Electron main process
-│   │   ├── main.js              # Application entry point
-│   │   ├── MainOrchestrator.js  # Central coordination hub
-│   │   ├── ipc/                 # IPC handlers (modular)
-│   │   │   ├── folderHandlers.js
-│   │   │   ├── processingHandlers.js
-│   │   │   ├── authHandlers.js
-│   │   │   ├── licenseHandlers.js
-│   │   │   ├── billingHandlers.js
-│   │   │   ├── webrtcHandlers.js
-│   │   │   └── systemHandlers.js
-│   │   └── modules/             # Feature modules
-│   │       ├── database/        # SQLite with repositories
-│   │       ├── llm/             # LLM processing
-│   │       ├── vlm/             # Vision model processing
-│   │       ├── scoring/         # Quality metrics
-│   │       ├── licensing/       # IPTO licensing
-│   │       └── ...
-│   ├── renderer/                # Vue.js frontend
-│   │   ├── components/          # Vue components
-│   │   ├── renderer.js          # Main Vue app
-│   │   └── styles/              # Tailwind CSS
-│   └── preload/                 # Secure IPC bridge
-├── tests/
-│   ├── unit/                    # Unit tests (Jest)
-│   └── integration/             # Integration tests
-├── models/                      # AI model storage
-│   ├── llm/                     # LLM models (GGUF)
-│   └── vlm/                     # Vision models
-├── docs/                        # Documentation
-└── .github/workflows/           # CI/CD pipelines
-```
-
-## Testing
-
-```bash
-# Run all tests
-npm test
-
-# Run tests with coverage
-npm run test:coverage
-
-# Run tests in watch mode
-npm run test:watch
-```
-
-**Test Coverage**: 87 tests across unit and integration suites covering:
-- Database repositories (FileRepository, QueueRepository)
-- Schema creation and migrations
-- IPC handler registration
-- File processing pipeline
-- Vue component definitions
-
-## Architecture
-
-The application uses an event-driven modular architecture:
-
-```
-┌─────────────────────────────────────────────────────────┐
-│                     Vue.js UI                           │
-└─────────────────────┬───────────────────────────────────┘
-                      │ IPC
-┌─────────────────────▼───────────────────────────────────┐
-│                 Main Orchestrator                        │
-├─────────────┬─────────────┬─────────────┬───────────────┤
-│ File Watcher│ Background  │ Database    │ System Tray   │
-│             │ Worker      │ Manager     │ Manager       │
-├─────────────┼─────────────┼─────────────┼───────────────┤
-│ LLM         │ VLM         │ Scoring     │ IPTO          │
-│ Processor   │ Processor   │ Module      │ Licensing     │
-└─────────────┴─────────────┴─────────────┴───────────────┘
-                      │
-              ┌───────▼───────┐
-              │ SQLite DB     │
-              └───────────────┘
-```
-
-## Documentation
-
-| Document | Description |
-|----------|-------------|
-| [docs/](docs/) | Full documentation index |
-| [docs/building.md](docs/building.md) | Build instructions for all platforms |
-| [docs/configuration.md](docs/configuration.md) | Configuration system reference |
-| [docs/ci-cd.md](docs/ci-cd.md) | CI/CD workflow documentation |
-| [docs/architecture.md](docs/architecture.md) | System architecture details |
-| [docs/text-quality-metrics.md](docs/text-quality-metrics.md) | Quality metrics documentation |
-| [docs/value-rating.md](docs/value-rating.md) | File value assessment system |
-| [docs/licensing.md](docs/licensing.md) | IPTO licensing system docs |
-| [CLAUDE.md](CLAUDE.md) | AI assistant development guide |
-
-## Configuration
-
-The application uses a multi-layered configuration system:
-
-1. **Environment Variables** (highest priority)
-2. **Build-time Configuration** (`build-config.json`)
-3. **Runtime User Configuration** (`config.json`)
-4. **Default Values** (lowest priority)
-
-See [docs/configuration.md](docs/configuration.md) for detailed configuration options.
+Offers are unsigned. Confirm the seller's identity, rights and the original fingerprint through a trusted channel. Agree on payment, delivery and enforceable license terms independently. Removing a listing locally cannot revoke a copy you already shared.
 
 ## Development
 
-### Available Scripts
+Install [Node.js](https://nodejs.org/) 22.12+ or 24 LTS, Git, current stable [Rust](https://rustup.rs/), [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/), CMake and LLVM/libclang. Windows builds need MSVC C++ Build Tools, a Windows SDK and WebView2. Ensure `git`, `cargo`, `cmake`, `node` and `npm` are on `PATH`. If automatic discovery fails, point `LIBCLANG_PATH` at the directory containing libclang.
 
-| Command | Description |
-|---------|-------------|
-| `npm run dev` | Start development mode |
-| `npm run build` | Build for current platform |
-| `npm run build:css` | Build Tailwind CSS |
-| `npm run dev:css` | Watch CSS changes |
-| `npm test` | Run test suite |
-| `npm run build:clean` | Clean and rebuild |
+From the repository root:
 
-### Adding New IPC Handlers
+```sh
+npm ci
+npm run dev
+```
 
-1. Create handler file in `src/main/ipc/`
-2. Register in `src/main/ipc/index.js`
-3. Add corresponding API in `src/preload/preload.js`
-4. Write tests in `tests/integration/`
+The first build downloads dependencies and compiles [Mullama](https://github.com/local-llm-net/mullama) and its pinned llama.cpp sources. Allow time and disk space for native compilation. No weights are bundled or downloaded by dmt. You can use the entire workflow without a model except for **Mullama review**.
 
-### Database Migrations
+| Command | Purpose |
+| --- | --- |
+| `npm run web` | Preview the UI on localhost. Native dialogs, mobile sessions and inference require Tauri. |
+| `npm test` | Test scoring, fingerprinting and the offer contract |
+| `npm run build:web` | Build the webview assets |
+| `npm run screenshots` | Exercise the built UI in installed Chrome and regenerate these screenshots with synthetic data |
+| `cargo test --locked --manifest-path src-tauri/Cargo.toml` | Test the native companion and network rules |
+| `cargo test --locked --manifest-path src-tauri/Cargo.toml phone_browser_transfer -- --ignored` | Send a photo from a mobile-sized Chrome browser to a temporary loopback listener |
+| `npm run build` | Build a desktop package for the current platform |
 
-Database schema is defined in `src/main/modules/database/schema/tables.js`. Migrations are applied automatically on startup.
+## Desktop builds
 
-## Security
+The [Desktop builds workflow](.github/workflows/release.yml) runs on manual dispatch and `v*` tags. Each platform builds from source on its own runner.
 
-- **Local Processing**: All AI processing happens locally - files never leave your machine
-- **Electron Hardening**: nodeIntegration disabled, contextIsolation enabled, sandbox enabled
-- **Content Security Policy**: Strict CSP enforced via headers
-- **Secure IPC**: All main-renderer communication through secure preload bridge
+| Platform | Architecture | Packages |
+| --- | --- | --- |
+| Windows | x64 | NSIS `.exe`, `.msi` |
+| macOS | Apple Silicon and Intel | `.dmg` |
+| Linux | x64 | `.deb`, `.AppImage` |
+
+Manual builds produce workflow artifacts. A version tag also creates a GitHub draft release with packages and `SHA256SUMS` after all jobs succeed. Review the artifacts and test installation on each target before publishing. The workflow does not provision signing identities or Apple notarization.
+
+## Storage and migration
+
+The desktop webview stores filenames, fingerprints, profiles and offers in local storage. Local imports reference the original by fingerprint; dmt does not archive them. Mobile approvals save a separate file where you choose. Removing a profile leaves the file and existing offers intact. Clearing app data removes the library and offers. Back up originals and exported offers separately.
+
+This is a new Tauri workspace. It does not import the former Electron SQLite database, watched folders, model downloads or account settings. Reimport original files manually. Review [security and privacy](SECURITY.md) before using sensitive data.
 
 ## Contributing
 
-1. Read [CLAUDE.md](CLAUDE.md) for development guidelines
-2. Create feature branch from `main`
-3. Write tests for new functionality
-4. Ensure all tests pass (`npm test`)
-5. Submit pull request
+Pick a [good first issue](https://github.com/ipto-ai/dmt/issues?q=is%3Aopen+label%3A%22good+first+issue%22) or browse [help wanted](https://github.com/ipto-ai/dmt/issues?q=is%3Aopen+label%3A%22help+wanted%22). Comment with your approach before starting. Include `Closes #number` and test evidence in your pull request.
 
-## License
-
-MIT License
-
-## Support
-
-- [GitHub Issues](https://github.com/anthropics/ipto-dmt/issues)
-- [Documentation](docs/)
-=======
-
-See [docs/setup.md](./docs/setup.md) for detailed development setup instructions.
-
-## Documentation
-
-- [Setup Guide](./docs/setup.md) - Development environment setup
-- [Configuration](./docs/configuration.md) - Configuration options and environments
-- [Architecture](./docs/architecture.md) - Technical architecture overview
-- [Reference Docs](./docs/reference/) - Internal technical specifications
-
-## License
-
-MIT License - see [LICENSE](./LICENSE) for details.
->>>>>>> 5766dfaf521204ce929845269d5c9cdb2165188e
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout and tests. The [MIT license](LICENSE) covers the application code. Models and datasets retain their own terms.

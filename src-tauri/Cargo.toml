@@ -1,0 +1,20 @@
+[package]
+name = "dmt"
+version = "2.0.0-alpha.1"
+edition = "2021"
+license = "MIT"
+authors = ["IPTO"]
+description = "Desktop data assessment and direct licensing powered by IPTO"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+rfd = "0.15"
+axum = { version = "0.8", features = ["multipart"] }
+tokio = { version = "1", features = ["net", "time", "sync", "rt"] }
+if-addrs = "0.14"
+uuid = { version = "1", features = ["v4"] }
+serde = { version = "1", features = ["derive"] }
+mullama = { git = "https://github.com/local-llm-net/mullama", rev = "c287a434095a9b98333d6b9efa59c3b9ac18d370" }

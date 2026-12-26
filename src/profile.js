@@ -1,0 +1,210 @@
+import Papa from "papaparse";
+
+export const limit = 64 * 1024 * 1024;
+const tableLimit = 8 * 1024 * 1024;
+export function kind(name) {
+  const ext = name.toLowerCase().split(".").pop();
+  if (["jpg", "jpeg", "heic", "png", "gif", "webp", "avif"].includes(ext))
+    return "Photo";
+  if (["mp4", "mov", "m4v", "webm", "avi"].includes(ext)) return "Video";
+  if (["m4a", "wav", "ogg", "mp3"].includes(ext)) return "Audio";
+  if (["txt", "md"].includes(ext)) return "Text";
+  return "File";
+}
+export const licenses = ["Research only", "Commercial use", "Evaluation only"];
+export const metrics = ["Completeness", "Unique rows", "Consistent width"];
+
+async function inspect(file, bytes) {
+  const type = kind(file.name);
+  if (type === "Text" && file.size <= tableLimit) {
+    const text = new TextDecoder().decode(bytes);
+    return {
+      type,
+      lines: text.split(/\r\n?|\n/).length,
+      characters: text.length,
+    };
+  }
+  if (
+    typeof document === "undefined" ||
+    !["Photo", "Video", "Audio"].includes(type)
+  )
+    return { type };
+  const element = document.createElement(
+    type === "Photo" ? "img" : type.toLowerCase(),
+  );
+  const url = URL.createObjectURL(file);
+  try {
+    return await new Promise((resolve) => {
+      const done = (metadata) => {
+        clearTimeout(timer);
+        resolve({ type, ...metadata });
+      };
+      const timer = setTimeout(() => done({}), 4000);
+      element.onerror = () => done({});
+      element.onload = () =>
+        done({ width: element.naturalWidth, height: element.naturalHeight });
+      element.preload = "metadata";
+      element.onloadedmetadata = () =>
+        done({
+          ...(element.videoWidth
+            ? { width: element.videoWidth, height: element.videoHeight }
+            : {}),
+          ...(Number.isFinite(element.duration)
+            ? { seconds: Math.round(element.duration * 10) / 10 }
+            : {}),
+        });
+      element.src = url;
+    });
+  } finally {
+    element.removeAttribute("src");
+    URL.revokeObjectURL(url);
+  }
+}
+
+export async function assess(
+  file,
+  table = file.name.toLowerCase().endsWith(".csv") && file.size <= tableLimit,
+) {
+  if (!file.size || file.size > limit)
+    throw Error("Choose a nonempty file up to 64 MiB.");
+  const bytes = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hash = Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  if (!table)
+    return {
+      ...(await inspect(file, bytes)),
+      name: file.name,
+      hash,
+      bytes: file.size,
+      score: null,
+      count: null,
+      columns: null,
+    };
+  if (file.size > tableLimit) throw Error("CSV scoring is limited to 8 MiB.");
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  if (text.includes("\0")) throw Error("Expected a UTF-8 CSV.");
+  const data = [];
+  let cells = 0;
+  Papa.parse(text, {
+    delimiter: ",",
+    skipEmptyLines: true,
+    step({ data: row, errors }) {
+      if (errors.length) throw Error(errors[0].message);
+      cells += row.length;
+      if (row.length > 256 || cells > 1000256 || data.length > 100000)
+        throw Error("CSV exceeds scoring limits.");
+      data.push(row);
+    },
+  });
+  const [header, ...rows] = data;
+  if (
+    !header ||
+    header.length < 2 ||
+    header.some((x) => !x.trim()) ||
+    new Set(header.map((x) => x.trim())).size !== header.length ||
+    !rows.length
+  )
+    throw Error(
+      "Provide unique column names, at least two columns and one record.",
+    );
+  if (
+    rows.length > 100000 ||
+    header.length > 256 ||
+    rows.length * header.length > 1000000
+  )
+    throw Error("Limit: 100,000 rows, 256 columns and one million cells.");
+  let filled = 0,
+    regular = 0;
+  const seen = new Set();
+  for (const row of rows) {
+    if (row.length === header.length) regular++;
+    for (let i = 0; i < header.length; i++) if (row[i]?.trim()) filled++;
+    seen.add(JSON.stringify(row));
+  }
+  const count = rows.length,
+    columns = header.length;
+  const stats = [
+    filled / (count * columns),
+    seen.size / count,
+    regular / count,
+  ];
+  return {
+    name: file.name,
+    hash,
+    bytes: file.size,
+    count,
+    columns,
+    missing: count * columns - filled,
+    duplicates: count - seen.size,
+    irregular: count - regular,
+    scores: stats.map((x) => Math.round(1000 * x) / 10),
+    score: Math.round((100 * stats.reduce((a, b) => a + b)) / 3),
+  };
+}
+
+export function offer(input) {
+  const {
+    version,
+    hash,
+    title,
+    contact,
+    license,
+    terms,
+    usdCents,
+    count,
+    columns,
+    score,
+    bytes,
+  } = input;
+  const validText = (s, max) =>
+    typeof s === "string" && s.trim() && s.length <= max;
+  if (
+    version !== 1 ||
+    typeof hash !== "string" ||
+    !/^[a-f0-9]{64}$/.test(hash) ||
+    !validText(title, 100) ||
+    !validText(contact, 160) ||
+    !validText(terms, 800) ||
+    !licenses.includes(license) ||
+    !Number.isSafeInteger(usdCents) ||
+    usdCents < 1 ||
+    usdCents > 999999999 ||
+    (!(score === null && count === null && columns === null) &&
+      (!Number.isInteger(score) ||
+        score < 0 ||
+        score > 100 ||
+        bytes > tableLimit ||
+        !Number.isInteger(count) ||
+        count < 1 ||
+        count > 100000 ||
+        !Number.isInteger(columns) ||
+        columns < 2 ||
+        columns > 256 ||
+        columns * count > 1000000)) ||
+    !Number.isInteger(bytes) ||
+    bytes < 1 ||
+    bytes > limit
+  )
+    throw Error("Invalid DMT offer or price.");
+  return {
+    version,
+    hash,
+    title,
+    contact,
+    license,
+    terms,
+    usdCents,
+    count,
+    columns,
+    score,
+    bytes,
+  };
+}
+
+export function matches(listing, profile) {
+  return ["hash", "count", "columns", "score", "bytes"].every(
+    (key) => listing[key] === profile[key],
+  );
+}
