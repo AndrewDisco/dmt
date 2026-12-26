@@ -73,7 +73,7 @@ The separate [dmt-mobile repository](https://github.com/ipto-ai/dmt-mobile) owns
 
 **Seller:** Set your USD price, usage scope, contact and delivery terms. Check the title: it defaults to the filename without the extension. Export the offer as JSON and share it directly. The offer includes these public fields, file size, fingerprint and applicable table statistics. File contents, local paths and model advice stay out of the export.
 
-**Buyer:** Open **Verify delivery**, select the JSON and choose the received file. dmt recomputes the fingerprint and compares the recorded statistics. A one-byte edit changes the fingerprint. Renaming a file alone does not.
+**Buyer:** Open **Verify delivery**, select the JSON and choose the received file. dmt recomputes the fingerprint and compares the recorded statistics. A one-byte edit changes the fingerprint. Renaming a file alone does not. Try it with the synthetic offer in the [buyer walkthrough](docs/buyer-walkthrough.md).
 
 Offers are unsigned. Confirm the seller's identity, rights and the original fingerprint through a trusted channel. Agree on payment, delivery and enforceable license terms independently. Removing a listing locally cannot revoke a copy you already shared.
 
