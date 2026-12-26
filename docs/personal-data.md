@@ -20,6 +20,8 @@ Approval to collect, permission to list an offer, authorization to disclose a sp
 
 ## Desktop work packages
 
+Browse [all 18 desktop issues](https://github.com/ipto-ai/dmt/issues?q=is%3Aissue+label%3A%22personal+data%22). The first independent tasks are [private collections](https://github.com/ipto-ai/dmt/issues/37), [paired-device permissions](https://github.com/ipto-ai/dmt/issues/38), [eligibility](https://github.com/ipto-ai/dmt/issues/39) and [fee quotes](https://github.com/ipto-ai/dmt/issues/44). The [pilot test](https://github.com/ipto-ai/dmt/issues/54) ties the phases together.
+
 Match IDs to the [mobile work packages](https://github.com/ipto-ai/dmt-mobile/blob/main/PERSONAL-DATA.md). A = collect, B = prepare, C = offer, D = exchange, E = after sale. Dependencies mark integration order; contracts and fixtures can be drafted independently.
 
 | ID | Phase | Task | User need | Deliverable | Acceptance and failure case | Depends on |
