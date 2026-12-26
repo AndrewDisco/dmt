@@ -33,16 +33,12 @@ import {
 import Mobile from "./Mobile.vue";
 import Waves from "./Waves.vue";
 import { assess, offer, matches, metrics, licenses, kind } from "./profile";
+import { formatSize } from "./size";
 import mark from "../mark.svg";
 
 const tabs = ["Library", "Offers", "Verify delivery", "Mobile"];
 const connected = ref(false);
-const size = (n) =>
-  n < 1024
-    ? `${n} B`
-    : n < 1048576
-      ? `${(n / 1024).toFixed(1)} KB`
-      : `${(n / 1048576).toFixed(1)} MB`;
+const size = formatSize;
 const fileIcon = (f) =>
   f.scores
     ? FileSpreadsheet
